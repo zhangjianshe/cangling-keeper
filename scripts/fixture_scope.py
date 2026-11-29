@@ -7,7 +7,7 @@ not make production routing decisions.
 import json
 import sys
 
-def respond_scope(handler, body):
+def respond_scope(handler, body, finish_reason='tool_calls'):
     if not isinstance(body, dict) or [t.get('function', {}).get('name') for t in body.get('tools', [])] != ['assess_task_scope']:
         return False
     assert body['temperature'] == 0
@@ -20,6 +20,6 @@ def respond_scope(handler, body):
     handler.send_response(200)
     handler.send_header('Content-Type', 'text/event-stream')
     handler.end_headers()
-    handler.wfile.write(('data: ' + json.dumps({'choices': [{'delta': delta, 'finish_reason': 'tool_calls'}]}) + '\n\ndata: [DONE]\n\n').encode())
+    handler.wfile.write(('data: ' + json.dumps({'choices': [{'delta': delta, 'finish_reason': finish_reason}]}) + '\n\ndata: [DONE]\n\n').encode())
     handler.wfile.flush()
     return True

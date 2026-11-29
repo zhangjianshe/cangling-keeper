@@ -1,6 +1,34 @@
 //! Model-reported task plan. This never executes work or grants approval.
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+/// Only delivery of the reply itself is observable from reply completion.
+/// Never promote implementation, verification, blocked or skipped work here.
+pub(crate) fn complete_reply_summary(plan:&mut Value)->bool {
+ let Some(steps)=plan.get_mut("plan").and_then(Value::as_array_mut) else{return false};
+ let Some((last,previous))=steps.split_last_mut() else{return false};
+ if last["status"]!="in_progress" || previous.iter().any(|s|s["status"]!="completed"){return false;}
+ let title=last["step"].as_str().unwrap_or("").trim().to_lowercase();
+ let summary=if let Some(rest)=title.strip_prefix("总结").or_else(||title.strip_prefix("汇总")) {
+  let mut rest=rest.to_owned();
+  for word in ["交付成果","测试结果","验证结果","执行结果","修改内容","实际结果","交付","成果","结果","说明","报告","与","和","及","并","、"," "] {rest=rest.replace(word,"");}
+  rest.is_empty()
+ }else{matches!(title.as_str(),"summary"|"final summary"|"summarize results"|"summarize and deliver results")};
+ if !summary{return false;}
+ last["status"]=json!("completed");last["completionSource"]=json!("reply");true
+}
+
+/// Read projection also repairs historical replies without rewriting tool audit.
+pub(crate) fn normalize_reply_metadata(metadata:&mut Value) {
+ if metadata["generationStatus"]!="complete"{return;}
+ if !metadata["executionEvidence"]["latestPlan"].is_object(){return;}
+ if !complete_reply_summary(&mut metadata["executionEvidence"]["latestPlan"]){return;}
+ let plan=metadata["executionEvidence"]["latestPlan"]["plan"].as_array().unwrap();
+ let remaining=plan.iter().filter(|s|s["status"]!="completed").cloned().collect::<Vec<_>>();
+ metadata["taskOutcome"]["remainingSteps"]=json!(remaining.len());
+ metadata["executionEvidence"]["remainingSteps"]=json!(remaining);
+ metadata["executionEvidence"]["outcome"]["remainingSteps"]=metadata["taskOutcome"]["remainingSteps"].clone();
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan { plan: Vec<Step>, #[serde(default)] explanation: String, #[serde(default)] acceptance: Vec<Criterion> }
@@ -42,6 +70,16 @@ pub(crate) fn update(args: Value) -> Result<Value,String> {
 #[cfg(test)]
 mod tests {
  use super::*;
+ #[test] fn reply_completion_only_closes_a_final_summary(){
+  let original=json!({"plan":[{"step":"实现服务","status":"completed"},{"step":"总结交付成果与测试结果","status":"in_progress"}],"acceptance":[{"status":"unverified"}]});
+  let mut plan=original.clone();assert!(complete_reply_summary(&mut plan));assert_eq!(plan["plan"][1]["status"],"completed");assert_eq!(plan["plan"][1]["completionSource"],"reply");assert_eq!(plan["acceptance"],original["acceptance"]);
+  for title in ["运行测试并总结","总结并部署服务","修复并总结结果","验证全部需求"] {let mut p=original.clone();p["plan"][1]["step"]=json!(title);let before=p.clone();assert!(!complete_reply_summary(&mut p));assert_eq!(p,before);}
+  for status in ["pending","blocked","skipped"] {let mut p=original.clone();p["plan"][1]["status"]=json!(status);assert!(!complete_reply_summary(&mut p));}
+  let mut p=original.clone();p["plan"][0]["status"]=json!("in_progress");assert!(!complete_reply_summary(&mut p));
+  for status in ["streaming","stopped","failed","interrupted"] {let mut m=json!({"generationStatus":status,"executionEvidence":{"latestPlan":original}});let before=m.clone();normalize_reply_metadata(&mut m);assert_eq!(m,before);}
+  let mut m=json!({"generationStatus":"complete","executionEvidence":{"latestPlan":original},"taskOutcome":{"remainingSteps":1,"goalVerified":false}});normalize_reply_metadata(&mut m);assert_eq!(m["taskOutcome"]["remainingSteps"],0);assert_eq!(m["taskOutcome"]["goalVerified"],false);assert_eq!(m["executionEvidence"]["remainingSteps"],json!([]));let before=m.clone();normalize_reply_metadata(&mut m);assert_eq!(m,before);
+  let mut m=json!({"generationStatus":"complete"});let before=m.clone();normalize_reply_metadata(&mut m);assert_eq!(m,before);
+ }
  #[test] fn acceptance_requires_evidence_and_stays_model_reported(){
  let mut v=json!({"plan":[{"step":"implement","status":"pending"}],"acceptance":[{"requirement":"errors are JSON","check":"HTTP invalid request","status":"passed"}]});assert_eq!(update(v.clone()).unwrap()["acceptance"][0]["status"],"unverified");v["acceptance"][0]["evidence"]=json!("run abc: 12 tests passed");let r=update(v).unwrap();assert_eq!(r["acceptance"][0]["modelReported"],true);
  }

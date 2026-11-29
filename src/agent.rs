@@ -158,7 +158,11 @@ fn sessions(store: &Store) -> Result<Value, String> {
 // Keep the physical rows immutable; resolve alternative replies at the original position.
 pub(crate) fn reply_messages(store: &Store, session: &str, boundary: Option<&str>) -> Result<Vec<Value>, String> {
     let mut stmt=store.conn.prepare("SELECT id,role,content,created_at,model_metadata FROM agent_messages WHERE session_id=?1 AND (?2 IS NULL OR rowid<(SELECT rowid FROM agent_messages WHERE id=?2 AND session_id=?1)) ORDER BY rowid").map_err(|e|e.to_string())?;
-    stmt.query_map(params![session,boundary],|r|Ok(json!({"id":r.get::<_,String>(0)?,"role":r.get::<_,String>(1)?,"content":r.get::<_,String>(2)?,"createdAt":r.get::<_,i64>(3)?,"modelMetadata":serde_json::from_str::<Value>(&r.get::<_,String>(4)?).unwrap_or(json!({}))}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+    stmt.query_map(params![session,boundary],|r|{
+        let mut metadata=serde_json::from_str::<Value>(&r.get::<_,String>(4)?).unwrap_or(json!({}));
+        crate::agent_plan::normalize_reply_metadata(&mut metadata);
+        Ok(json!({"id":r.get::<_,String>(0)?,"role":r.get::<_,String>(1)?,"content":r.get::<_,String>(2)?,"createdAt":r.get::<_,i64>(3)?,"modelMetadata":metadata}))
+    }).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
 }
 pub(crate) fn reply_groups(store: &Store, session: &str, messages: &[Value]) -> Result<Vec<Value>, String> {
     let mut roots=std::collections::HashMap::<String,String>::new();

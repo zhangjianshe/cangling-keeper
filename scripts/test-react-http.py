@@ -9,7 +9,7 @@ class API(http.server.BaseHTTPRequestHandler):
  def log_message(self,*args):pass
  def do_POST(self):
   body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-  if respond_scope(self,body):return
+  if respond_scope(self,body,finish_reason='stop'):return
   requests.append(body)
   if body.get('stream') is False and body.get('messages',[{}])[0].get('content','').startswith('Summarize the supplied conversation'):
    # Exercise the unavailable-summarizer fallback explicitly, without crashing the fixture.
@@ -33,15 +33,21 @@ class API(http.server.BaseHTTPRequestHandler):
   def event(delta,reason=None):
    packet=('data: '+json.dumps({'model':'fixture-agent','choices':[{'delta':delta,'finish_reason':reason}]},ensure_ascii=False)+'\r\n\r\n').encode()
    for i in range(0,len(packet),5):self.wfile.write(packet[i:i+5]);self.wfile.flush()
-  def tools(calls,broken=False):
+  def tools(calls,broken=False,reason='tool_calls'):
    event({'content':'我先检查项目文件。'})
    for index,(name,args) in enumerate(calls):
     arg=json.dumps(args,ensure_ascii=False);split=max(1,len(arg)//2)
     event({'tool_calls':[{'index':index,'id':'call-'+str(len(results))+'-'+str(index),'type':'function','function':{'name':name,'arguments':arg[:split]}}]})
     if broken:release.wait(10);return
     event({'tool_calls':[{'index':index,'function':{'arguments':arg[split:]}}]})
-   event({},'tool_calls');self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush()
+   event({},reason);self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush()
   try:
+   if user in ['stop tool fixture','missing tool finish fixture','unknown tool finish fixture','stop tool disconnect fixture']:
+    if not results:
+     if user=='stop tool disconnect fixture':
+      event({'tool_calls':[{'index':0,'id':'disconnected','type':'function','function':{'name':'list_directory','arguments':'{}'}}]},'stop');return
+     tools([('list_directory',{})],reason=None if user=='missing tool finish fixture' else 'unexpected' if user=='unknown tool finish fixture' else 'stop');return
+    event({'content':'工具结果已核对。'},'stop');self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush();return
    repetition_case=next((m['content'] for m in body['messages'] if m['role']=='user' and m['content'].startswith('repetition fixture')),None)
    if repetition_case:
     corrected=any(m['role']=='user' and m['content'].startswith('运行时反馈：检测到重复解释') for m in body['messages'])
@@ -84,10 +90,10 @@ class API(http.server.BaseHTTPRequestHandler):
     packet={'model':'fixture-agent','choices':[{'delta':{'content':'多行事件正常'},'finish_reason':'stop'}]}
     for line in json.dumps(packet,ensure_ascii=False,indent=2).splitlines():self.wfile.write(('data: '+line+'\r\n').encode());self.wfile.flush()
     self.wfile.write(b'\r\ndata: [DONE]\r\n\r\n');self.wfile.flush();return
-   if user in ['malformed batch fixture','array batch fixture','duplicate batch fixture']:
+   if user in ['malformed batch fixture','array batch fixture','duplicate batch fixture','stop malformed batch fixture']:
     event({'content':'Batch preview preserved'})
     event({'tool_calls':[{'index':0,'id':'first','type':'function','function':{'name':'write_file','arguments':json.dumps({'path':'bad-batch.txt','content':'must not write'})}}]})
-    event({'tool_calls':[{'index':1,'id':'first' if user=='duplicate batch fixture' else 'second','type':'function','function':{'name':'read_file','arguments':'{' if user=='malformed batch fixture' else '[]' if user=='array batch fixture' else '{}'}}]},'tool_calls')
+    event({'tool_calls':[{'index':1,'id':'first' if user=='duplicate batch fixture' else 'second','type':'function','function':{'name':'read_file','arguments':'{' if user in ['malformed batch fixture','stop malformed batch fixture'] else '[]' if user=='array batch fixture' else '{}'}}]},'stop' if user=='stop malformed batch fixture' else 'tool_calls')
     self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush();return
    if user=='recover cutoff fixture':
     if any(m.get('content','').startswith('运行时反馈：上一轮模型输出') for m in body['messages'] if isinstance(m.get('content'),str)):
@@ -354,7 +360,10 @@ with tempfile.TemporaryDirectory(prefix='keeper-react-http-') as folder:
    answer=next(m for m in reversed(over['messages']) if m['role']=='assistant');assert 'Before oversized event' in answer['content'];assert answer['modelMetadata']['taskReasonCode']=='stream_limit'
    assert next(m for m in reversed(call('agent_session',{'sessionId':oversized})['messages']) if m['role']=='assistant')['modelMetadata']['taskReasonCode']=='stream_limit'
    assert len([r for r in requests if any(m.get('role')=='user' and m.get('content')=='oversized event fixture' for m in r['messages'])])==1
-   for prompt in ['malformed batch fixture','array batch fixture','duplicate batch fixture']:
+   stop_tool_session=session('stop tool fixture');sd=wait_for(stop_tool_session,lambda d:not d['modelPending']);assert sd['tasks'][-1]['status']=='complete' and len(sd['runs'])==1 and sd['runs'][0]['status']=='succeeded',sd
+   for prompt in ['missing tool finish fixture','unknown tool finish fixture','stop tool disconnect fixture']:
+    bad=session(prompt);bd=wait_for(bad,lambda d:not d['modelPending']);assert bd['tasks'][-1]['status']=='failed' and not bd['runs'],bd
+   for prompt in ['malformed batch fixture','array batch fixture','duplicate batch fixture','stop malformed batch fixture']:
     bad=session(prompt);bad_detail=wait_for(bad,lambda d:not d['modelPending']);assert bad_detail['tasks'][-1]['status']=='failed'
     assert not bad_detail['runs'] and not (root/'bad-batch.txt').exists()
     answer=next(m for m in reversed(bad_detail['messages']) if m['role']=='assistant');assert 'Batch preview preserved' in answer['content'];assert answer['modelMetadata']['taskReasonCode']=='invalid_tool_call'

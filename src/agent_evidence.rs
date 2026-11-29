@@ -52,8 +52,12 @@ pub(crate) fn snapshot(conn: &Connection, session: &str, response: &str) -> Resu
         raw=conn.query_row("SELECT json_extract(model_metadata,'$.inheritedPlan') FROM agent_messages WHERE session_id=?1 AND id=?2",params![session,response],|r|r.get::<_,Option<String>>(0)).optional().map_err(|e|e.to_string())?.flatten();
         inherited=raw.is_some();
     }
-    let plan = raw.and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|v| crate::agent_plan::update(json!({"plan":v["plan"],"acceptance":v.get("acceptance").and_then(Value::as_array).map(|items|items.iter().map(|item|json!({"requirement":item["requirement"],"check":item["check"],"status":item["status"],"evidence":item["evidence"]})).collect::<Vec<_>>()).unwrap_or_default(),"explanation":v.get("explanation").cloned().unwrap_or(json!(""))})).ok());
+    let mut plan = raw.and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|mut v| {if let Some(steps)=v["plan"].as_array_mut(){for step in steps {if let Some(step)=step.as_object_mut(){step.remove("completionSource");}}} crate::agent_plan::update(json!({"plan":v["plan"],"acceptance":v.get("acceptance").and_then(Value::as_array).map(|items|items.iter().map(|item|json!({"requirement":item["requirement"],"check":item["check"],"status":item["status"],"evidence":item["evidence"]})).collect::<Vec<_>>()).unwrap_or_default(),"explanation":v.get("explanation").cloned().unwrap_or(json!(""))})).ok()});
+    if has_messages {
+        let complete:bool=conn.query_row("SELECT COALESCE(json_extract(model_metadata,'$.generationStatus')='complete',0) FROM agent_messages WHERE session_id=?1 AND id=?2",params![session,response],|r|r.get(0)).optional().map_err(|e|e.to_string())?.unwrap_or(false);
+        if complete {if let Some(plan)=plan.as_mut(){crate::agent_plan::complete_reply_summary(plan);}}
+    }
     let remaining = plan.as_ref().and_then(|p|p["plan"].as_array()).map(|steps|
         steps.iter().filter(|s|s["status"]!="completed").cloned().collect::<Vec<_>>()).unwrap_or_default();
     Ok(
@@ -132,6 +136,17 @@ pub(crate) fn record_validation(conn: &Connection, session: &str, response: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn completed_summary_is_scoped_and_survives_inheritance_without_rewriting_audit(){
+        let c=Connection::open_in_memory().unwrap();c.execute_batch("CREATE TABLE agent_runs(id TEXT,tool TEXT,status TEXT,session_id TEXT,response_id TEXT,created_at INTEGER,output TEXT); CREATE TABLE agent_messages(id TEXT,session_id TEXT,model_metadata TEXT);").unwrap();
+        let original=json!({"plan":[{"step":"实现","status":"completed"},{"step":"总结交付成果与测试结果","status":"in_progress"}]});
+        c.execute("INSERT INTO agent_messages VALUES('r','s',?1)",[json!({"generationStatus":"streaming"}).to_string()]).unwrap();
+        c.execute("INSERT INTO agent_runs VALUES('p','update_plan','succeeded','s','r',1,?1)",[original.to_string()]).unwrap();
+        assert_eq!(snapshot(&c,"s","r").unwrap()["remainingSteps"].as_array().unwrap().len(),1);
+        c.execute("UPDATE agent_messages SET model_metadata=?1",[json!({"generationStatus":"complete"}).to_string()]).unwrap();
+        let done=snapshot(&c,"s","r").unwrap();assert_eq!(done["remainingSteps"],json!([]));assert_eq!(done["latestPlan"]["plan"][1]["completionSource"],"reply");
+        let raw:String=c.query_row("SELECT output FROM agent_runs",[],|r|r.get(0)).unwrap();assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(),original);
+        c.execute("INSERT INTO agent_messages VALUES('next','s',?1)",[json!({"inheritedPlan":done["latestPlan"]}).to_string()]).unwrap();let next=snapshot(&c,"s","next").unwrap();assert!(next["latestPlan"].is_object());assert_eq!(next["remainingSteps"],json!([]));
+    }
     #[test]
     fn rejects_unsupported_claims_but_allows_questions_and_limitations() {
         let empty=json!({"calls":[]});

@@ -534,9 +534,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   }
   function renderPlanProgress(message,entry,runs){
     if(['hidden','pending'].includes(entry.modelMetadata?.planPolicy?.mode))return;
-    const record=[...runs].reverse().find(r=>r.tool==='update_plan'&&r.status==='succeeded') || (entry.modelMetadata?.executionEvidence?.latestPlan?{output:JSON.stringify(entry.modelMetadata.executionEvidence.latestPlan)}:null);
-    if(!record)return;
-    let plan;try{plan=JSON.parse(record.output);}catch{return;}
+    const plan=responsePlan(entry,runs);if(!plan)return;
     if(!Array.isArray(plan.plan)||!plan.plan.length)return;
     const labels={pending:'待执行',in_progress:'进行中',completed:'已完成',blocked:'受阻',skipped:'已跳过'};
     const bar=element('div','agent-plan-progress');bar.setAttribute('role','group');bar.setAttribute('aria-label','本轮任务计划');
@@ -545,20 +543,28 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
       if(!step||typeof step.step!=='string')return;
       const status=Object.hasOwn(labels,step.status)?step.status:'pending';
       const item=element('div','agent-plan-segment plan-'+status+(active&&status==='in_progress'?' is-running':''));
-      const button=element('button','agent-plan-marker');button.type='button';button.setAttribute('aria-label',`步骤 ${index+1}：${step.step}，${labels[status]}（模型报告）`);button.setAttribute('aria-expanded','false');
+      const button=element('button','agent-plan-marker');button.type='button';button.setAttribute('aria-label',`步骤 ${index+1}：${step.step}，${labels[status]}（${step.completionSource==='reply'?'总结已生成':'模型报告'}）`);button.setAttribute('aria-expanded','false');
       const tip=element('div','agent-plan-tooltip');tip.id=`plan-step-${entry.id}-${index}`;tip.setAttribute('role','tooltip');button.setAttribute('aria-describedby',tip.id);
-      tip.append(element('strong','',`${index+1}. ${step.step}`),element('span','',labels[status]+' · 模型报告'));
+      tip.append(element('strong','',`${index+1}. ${step.step}`),element('span','',labels[status]+(step.completionSource==='reply'?' · 总结已生成，Keeper 同步完成':' · 模型报告')));
       if(step.reason)tip.append(element('span','',String(step.reason)));
       if(plan.explanation)tip.append(element('span','agent-plan-note',String(plan.explanation)));
       const evidence=Array.isArray(plan.acceptance)?plan.acceptance.filter(a=>a&&a.evidence):[];
       if(evidence.length){tip.append(element('span','','本轮验收证据（模型报告，非此步骤专属）：'));for(const check of evidence.slice(0,3))tip.append(element('span','agent-plan-note',String(check.requirement||'验收项')+'：'+String(check.evidence)));}
-      tip.append(element('small','','步骤状态由模型更新，不代表此步骤已独立验证；实际结果请查看工具记录与验收详情。'));
+      tip.append(element('small','',step.completionSource==='reply'?'仅表示最终总结已生成；不代表实现或验收已独立验证，实际结果请查看工具记录。':'步骤状态由模型更新，不代表此步骤已独立验证；实际结果请查看工具记录与验收详情。'));
       const close=()=>{item.classList.remove('is-open');button.setAttribute('aria-expanded','false');};
       button.onclick=()=>{const opening=!item.classList.contains('is-open');bar.querySelectorAll('.is-open').forEach(n=>{n.classList.remove('is-open');n.querySelector('button').setAttribute('aria-expanded','false');});if(opening){item.classList.add('is-open');button.setAttribute('aria-expanded','true');}};
       button.onblur=close;button.onkeydown=e=>{if(e.key==='Escape'){close();button.blur();}};
       item.append(button,tip);bar.append(item);
     });
     if(bar.childElementCount)message.append(bar);
+  }
+
+  function responsePlan(entry,runs){
+    const saved=entry.modelMetadata?.executionEvidence?.latestPlan;
+    if(entry.modelMetadata?.generationStatus==='complete' && saved?.plan?.some(step=>step.completionSource==='reply'))return saved;
+    const record=[...runs].reverse().find(run=>run.tool==='update_plan'&&run.status==='succeeded');
+    if(record){try{return JSON.parse(record.output);}catch{return null;}}
+    return saved || null;
   }
 
   function collapseExecutionProcess(message,entry){
@@ -640,9 +646,9 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
         }
         if(entry.role==='assistant'){
           const runs=agent.detail.runs.filter(run=>run.responseId===entry.id);
-          renderPlanProgress(message,entry,runs);
           renderTaskChanges(message,runs);
-          const planned=[...runs].reverse().find(run=>run.tool==='update_plan' && run.status==='succeeded') || (entry.modelMetadata?.executionEvidence?.latestPlan?{output:JSON.stringify(entry.modelMetadata.executionEvidence.latestPlan)}:null);
+          const effectivePlan=responsePlan(entry,runs);
+          const planned=effectivePlan?{output:JSON.stringify(effectivePlan)}:null;
           if(planned){try{const plan=JSON.parse(planned.output);if(Array.isArray(plan.plan)){
             const box=element('section','agent-task-plan');box.setAttribute('aria-label','任务计划');box.append(element('strong','','任务计划'),element('small','','模型报告的进度，以实际执行结果为准'));
             const steps=element('ol');for(const item of plan.plan){const row=element('li','plan-'+item.status);row.append(element('span','',({pending:'待处理',in_progress:'进行中',completed:'已完成',blocked:'受阻',skipped:'已跳过'})[item.status] || '未知状态'),element('span','',item.step));if(item.reason)row.append(element('div','agent-plan-reason',item.reason));steps.append(row);}box.append(steps);if(Array.isArray(plan.acceptance)&&plan.acceptance.length){box.append(element('strong','','需求验收 · 模型报告'));const checks=element('ul');for(const item of plan.acceptance){const row=element('li');row.append(element('span','',(({pending:'待验证',passed:'报告通过',failed:'失败',unverified:'未验证'})[item.status]||'未知')+' · '+item.requirement),element('div','agent-plan-reason',item.check+(item.evidence?' · '+item.evidence:'')));checks.append(row);}box.append(checks);}if(plan.explanation)box.append(element('p','',plan.explanation));message.append(box);
@@ -731,7 +737,8 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
         }else{body=element('div','agent-message-body');window.keeperMarkdown.render(body,entry.content,entry.role==='assistant');body.hidden=entry.role==='user' && !entry.content?.trim();message.append(body);}
         if(entry.role==='assistant'){
           const task=agent.detail.tasks?.find(t=>t.responseId===entry.id);
-          const planned=[...agent.detail.runs].reverse().find(r=>r.responseId===entry.id && r.tool==='update_plan' && r.status==='succeeded');
+          const effectivePlan=responsePlan(entry,agent.detail.runs.filter(r=>r.responseId===entry.id));
+          const planned=effectivePlan?{output:JSON.stringify(effectivePlan)}:null;
           if(task && ['complete','failed','stopped','interrupted'].includes(task.status) && planned){
             try{
               const plan=JSON.parse(planned.output).plan;
@@ -757,7 +764,10 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
             }catch{}
           }
         }
-        if(entry.role==='assistant')collapseExecutionProcess(message,entry);
+        if(entry.role==='assistant'){
+          collapseExecutionProcess(message,entry);
+          renderPlanProgress(message,entry,agent.detail.runs.filter(run=>run.responseId===entry.id));
+        }
         agent.attachments?.decorate(message,entry);
         if(entry.role==='user' && agent.editing?.session===agent.selected && agent.editing.id===entry.id){
           body.hidden=true;message.classList.add('is-editing');const form=element('form','agent-message-edit'),input=element('textarea');input.value=agent.editing.content;input.setAttribute('aria-label','编辑消息');input.rows=Math.max(3,Math.min(10,input.value.split('\n').length));const resizeEdit=()=>{input.style.height='auto';input.style.height=input.scrollHeight+'px';};input.oninput=()=>{agent.editing.content=input.value;resizeEdit();};Promise.resolve().then(()=>{if(input.isConnected)resizeEdit();});

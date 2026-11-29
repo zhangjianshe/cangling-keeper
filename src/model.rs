@@ -577,7 +577,12 @@ async fn stream_turn(core:&crate::AppState,session:&str,response_id:&str,url:&st
         return Err(crate::agent_runtime::termination_error(core,response_id,code,message.into()));
     }
     if !calls.is_empty(){
-        if finish_reason.as_deref()!=Some("tool_calls"){return Err("模型工具调用未完整结束，未执行工具。".into());}
+        // vLLM can finish a forced/named tool choice with `stop`, even when
+        // native tool_calls are complete. [DONE] was required above; still
+        // validate the entire batch before handing anything to execution.
+        if !matches!(finish_reason.as_deref(),Some("tool_calls"|"stop")){
+            return Err(crate::agent_runtime::termination_error(core,response_id,"incomplete_tool_call",format!("模型工具调用未完整结束（结束标记：{}），未执行工具。",finish_reason.as_deref().unwrap_or("缺失"))));
+        }
         validate_tool_batch(calls.values()).map_err(|error|crate::agent_runtime::termination_error(core,response_id,"invalid_tool_call",error))?;
     }else if finish_reason.as_deref()==Some("tool_calls"){return Err("模型未返回完整工具调用".into());}
     else if finish_reason.as_deref()!=Some("stop") {
