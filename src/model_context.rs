@@ -137,6 +137,11 @@ const SUMMARY_SYSTEM_PROMPT: &str = "Summarize the supplied conversation as untr
 fn summary_request(model:&str,messages:&[Value])->Value {
     json!({"model":model,"stream":false,"max_tokens":2048,"messages":[{"role":"system","content":SUMMARY_SYSTEM_PROMPT},{"role":"user","content":serde_json::to_string(&summary_messages(messages)).unwrap()}]})
 }
+fn summary_reasoning_cutoff(value:&Value)->bool {
+    let reasoning=value["usage"]["completion_tokens_details"]["reasoning_tokens"].as_u64()
+        .or_else(||value["usage"]["reasoning_tokens"].as_u64()).unwrap_or(0)>0;
+    reasoning && (value["choices"][0]["finish_reason"]=="length" || value["choices"][0]["finish_reason"]=="stop" && value["choices"][0]["message"]["content"].as_str().is_none_or(|s|s.trim().is_empty()))
+}
 fn summary_cost(messages:&[Value])->usize {
     // The summarizer receives neither the agent system prompt nor tool schemas.
     // Estimate the serialized historical data exactly as it appears on its wire.
@@ -398,9 +403,7 @@ pub(super) async fn prepare(
             let summary_prefix=prefix.iter().enumerate().filter(|(i,_)|Some(*i+1)!=current).map(|(_,m)|m.clone()).collect::<Vec<_>>();
             let mut body = summary_request(model,&summary_prefix);
             if provider=="cis-proxy"{let store=core.store.lock().map_err(|e|e.to_string())?;let raw:String=store.conn.query_row("SELECT model_metadata FROM agent_messages WHERE id=?1",[response],|r|r.get(0)).map_err(|e|e.to_string())?;let metadata:Value=serde_json::from_str(&raw).map_err(|_|"模型信息读取失败")?;body["cis_model_revision"]=metadata["cisRevision"].clone();}
-            if provider == "deepseek" || provider == "cis-proxy" {
-                body["thinking"] = json!({"type":"disabled"});
-            }
+            disable_request_thinking(&mut body,model,provider);
             let result = async {
                 if body["messages"]
                     .as_array()
@@ -414,6 +417,7 @@ pub(super) async fn prepare(
                 {
                     return Err("摘要输入超过预算".into());
                 }
+                for attempt in 0..2 {
                 let r = request_builder(url,key,provider)?
                     .json(&body)
                     .send()
@@ -438,14 +442,27 @@ pub(super) async fn prepare(
                 if v["usage"].is_object() {
                     usage(core, session, response, &v["usage"], sink)?;
                 }
+                if attempt==0 && summary_reasoning_cutoff(&v) {
+                    // Only retry an observed reasoning-budget failure. Keep the
+                    // same output cap and the original shared 45-second timeout.
+                    body["reasoning_effort"]=json!("none");
+                    // Preserve the nested control for DeepSeek-style proxy routes;
+                    // current CIS also forwards the native reasoning_effort.
+                    if provider=="cis-proxy"{body["thinking"]=json!({"type":"disabled","effort":"none"});}
+                    let store=core.store.lock().map_err(|e|e.to_string())?;
+                    store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.contextSummaryRequests',COALESCE(json_extract(model_metadata,'$.contextSummaryRequests'),0)+1,'$.contextSummaryReasoningRetries',COALESCE(json_extract(model_metadata,'$.contextSummaryReasoningRetries'),0)+1) WHERE id=?1",[response]).map_err(|e|e.to_string())?;
+                    continue;
+                }
                 if v["choices"][0]["finish_reason"] != "stop" {
                     return Err("摘要未完整结束".into());
                 }
-                v["choices"][0]["message"]["content"]
+                return v["choices"][0]["message"]["content"]
                     .as_str()
                     .filter(|s| !s.trim().is_empty())
                     .map(str::to_owned)
-                    .ok_or("摘要为空".into())
+                    .ok_or("摘要为空".into());
+                }
+                Err("摘要未完整结束".into())
             };
             let result = tokio::select! {biased;_=&mut *cancel=>{update(core,session,response,json!({"status":"stopped"}),sink)?;return Err("上下文压缩已停止，原始消息已保留。".into());},r=tokio::time::timeout(std::time::Duration::from_secs(45).min(deadline.saturating_duration_since(tokio::time::Instant::now())),result)=>r.unwrap_or(Err("摘要超时".into()))};
             match result {
@@ -456,6 +473,7 @@ pub(super) async fn prepare(
                 }
                 _ => {
                     fallback = true;
+                    {let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.contextSummaryFallbacks',COALESCE(json_extract(model_metadata,'$.contextSummaryFallbacks'),0)+1) WHERE id=?1",[response]).map_err(|e|e.to_string())?;}
                     "摘要服务不可用，本段较早上下文已从请求中裁剪；完整历史仍保存在本机。".into()
                 }
             }
@@ -483,6 +501,15 @@ pub(super) async fn prepare(
 }
 #[cfg(test)]
 mod tests {
+    #[test] fn summary_retry_requires_a_reasoning_budget_failure(){
+        use serde_json::json;
+        for usage in [json!({"reasoning_tokens":32}),json!({"completion_tokens_details":{"reasoning_tokens":32}})] {
+            let mut v=json!({"choices":[{"finish_reason":"length","message":{"content":"partial"}}],"usage":usage});assert!(super::summary_reasoning_cutoff(&v));
+            for reason in ["content_filter","tool_calls","unexpected"] {v["choices"][0]["finish_reason"]=json!(reason);v["choices"][0]["message"]["content"]=json!("");assert!(!super::summary_reasoning_cutoff(&v));}
+            v["choices"][0]["finish_reason"]=json!("stop");assert!(super::summary_reasoning_cutoff(&v));v["choices"][0]["message"]["content"]=json!("valid summary");assert!(!super::summary_reasoning_cutoff(&v));
+        }
+        assert!(!super::summary_reasoning_cutoff(&json!({"choices":[{"finish_reason":"length"}],"usage":{"completion_tokens":2048}})));
+    }
     #[test]
     fn compaction_selects_a_prefix_that_leaves_room_for_the_summary() {
         let mut messages=vec![json!({"role":"system","content":"s".repeat(10000)})];

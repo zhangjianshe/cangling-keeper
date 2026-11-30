@@ -1,0 +1,883 @@
+{
+  "selected": {
+    "label": "graph",
+    "mode": 0,
+    "graphMode": "FULL_DECODE_ONLY",
+    "gpuMemoryUtilization": 0.92,
+    "startedUtc": "2026-11-30T06:29:10.328276+00:00",
+    "kvPoolTokens": 1482862,
+    "speedRatio": 17.907764354554093,
+    "passed": true
+  },
+  "status": {
+    "model": "qwen-coder-next",
+    "ready": true,
+    "pod": "qwen-coder-next-646947c49b-gbp7h",
+    "restarts": 0,
+    "contextTokens": 1048576,
+    "tensorParallel": 4,
+    "prefixCaching": true,
+    "cudaGraph": {
+      "mode": 0,
+      "cudagraph_mode": "FULL_DECODE_ONLY",
+      "cudagraph_capture_sizes": [
+        1
+      ],
+      "max_cudagraph_capture_size": 1,
+      "cudagraph_num_of_warmups": 1
+    },
+    "selected": {
+      "label": "graph",
+      "mode": 0,
+      "graphMode": "FULL_DECODE_ONLY",
+      "gpuMemoryUtilization": 0.92,
+      "startedUtc": "2026-11-30T06:29:10.328276+00:00",
+      "kvPoolTokens": 1482862,
+      "speedRatio": 17.907764354554093,
+      "passed": true
+    },
+    "completedAt": "2026-11-30T14:38:23.586109+08:00"
+  },
+  "graph-ready": {
+    "pod": "qwen-coder-next-646947c49b-gbp7h",
+    "createdUtc": "2026-11-30T06:29:11Z",
+    "readyUtc": "2026-11-30T06:31:03.352383+00:00",
+    "seconds": 113.0
+  },
+  "baseline-reference": {
+    "long_context_baseline": "/opt/cl/share/cangling/llm-serving/deploy/qwen-cuda-graph-20261130/baseline-wave.json",
+    "reason": "Same original four-GPU 1M eager/prefix configuration; prior completed native evaluation retained. Short/32k/128k baseline will be remeasured.",
+    "startedUtc": "2026-11-30T06:24:00.424319+00:00"
+  },
+  "baseline-bench": [
+    {
+      "startedUnix": 1796020081.389,
+      "size": "short",
+      "trial": 0,
+      "seconds": 17.519,
+      "ttft": 0.279,
+      "decodeSeconds": 17.239,
+      "decodeTokensPerSecond": 7.367,
+      "usage": {
+        "prompt_tokens": 49,
+        "total_tokens": 177,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020098.933,
+      "size": "32k",
+      "trial": 0,
+      "seconds": 20.559,
+      "ttft": 3.419,
+      "decodeSeconds": 17.14,
+      "decodeTokensPerSecond": 7.409,
+      "usage": {
+        "prompt_tokens": 32252,
+        "total_tokens": 32380,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 32096
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020119.517,
+      "size": "128k",
+      "trial": 0,
+      "seconds": 30.604,
+      "ttft": 13.133,
+      "decodeSeconds": 17.471,
+      "decodeTokensPerSecond": 7.269,
+      "usage": {
+        "prompt_tokens": 128853,
+        "total_tokens": 128981,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 128384
+        }
+      },
+      "finish": "length"
+    }
+  ],
+  "graph-bench": [
+    {
+      "startedUnix": 1796020264.597,
+      "size": "short",
+      "trial": 0,
+      "seconds": 1.199,
+      "ttft": 0.242,
+      "decodeSeconds": 0.958,
+      "decodeTokensPerSecond": 132.586,
+      "usage": {
+        "prompt_tokens": 49,
+        "total_tokens": 177,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020265.822,
+      "size": "short",
+      "trial": 1,
+      "seconds": 1.142,
+      "ttft": 0.183,
+      "decodeSeconds": 0.959,
+      "decodeTokensPerSecond": 132.496,
+      "usage": {
+        "prompt_tokens": 49,
+        "total_tokens": 177,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020266.982,
+      "size": "32k",
+      "trial": 0,
+      "seconds": 4.441,
+      "ttft": 3.477,
+      "decodeSeconds": 0.964,
+      "decodeTokensPerSecond": 131.776,
+      "usage": {
+        "prompt_tokens": 32252,
+        "total_tokens": 32380,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 32096
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020271.441,
+      "size": "32k",
+      "trial": 1,
+      "seconds": 1.202,
+      "ttft": 0.24,
+      "decodeSeconds": 0.962,
+      "decodeTokensPerSecond": 132.077,
+      "usage": {
+        "prompt_tokens": 32252,
+        "total_tokens": 32380,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 32096,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020272.659,
+      "size": "128k",
+      "trial": 0,
+      "seconds": 13.725,
+      "ttft": 12.74,
+      "decodeSeconds": 0.984,
+      "decodeTokensPerSecond": 129.043,
+      "usage": {
+        "prompt_tokens": 128853,
+        "total_tokens": 128981,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 128384
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020286.417,
+      "size": "128k",
+      "trial": 1,
+      "seconds": 1.487,
+      "ttft": 0.505,
+      "decodeSeconds": 0.983,
+      "decodeTokensPerSecond": 129.254,
+      "usage": {
+        "prompt_tokens": 128853,
+        "total_tokens": 128981,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 128384,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    }
+  ],
+  "confirm-bench": [
+    {
+      "startedUnix": 1796020563.099,
+      "size": "short",
+      "trial": 0,
+      "seconds": 1.141,
+      "ttft": 0.183,
+      "decodeSeconds": 0.959,
+      "decodeTokensPerSecond": 132.47,
+      "usage": {
+        "prompt_tokens": 49,
+        "total_tokens": 177,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020564.257,
+      "size": "short",
+      "trial": 1,
+      "seconds": 1.128,
+      "ttft": 0.167,
+      "decodeSeconds": 0.961,
+      "decodeTokensPerSecond": 132.199,
+      "usage": {
+        "prompt_tokens": 49,
+        "total_tokens": 177,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020565.408,
+      "size": "32k",
+      "trial": 0,
+      "seconds": 4.288,
+      "ttft": 3.325,
+      "decodeSeconds": 0.963,
+      "decodeTokensPerSecond": 131.859,
+      "usage": {
+        "prompt_tokens": 32252,
+        "total_tokens": 32380,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 32096
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020569.714,
+      "size": "32k",
+      "trial": 1,
+      "seconds": 1.194,
+      "ttft": 0.231,
+      "decodeSeconds": 0.963,
+      "decodeTokensPerSecond": 131.891,
+      "usage": {
+        "prompt_tokens": 32252,
+        "total_tokens": 32380,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 32096,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020570.934,
+      "size": "128k",
+      "trial": 0,
+      "seconds": 13.674,
+      "ttft": 12.691,
+      "decodeSeconds": 0.983,
+      "decodeTokensPerSecond": 129.183,
+      "usage": {
+        "prompt_tokens": 128853,
+        "total_tokens": 128981,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 128384
+        }
+      },
+      "finish": "length"
+    },
+    {
+      "startedUnix": 1796020584.633,
+      "size": "128k",
+      "trial": 1,
+      "seconds": 1.41,
+      "ttft": 0.428,
+      "decodeSeconds": 0.982,
+      "decodeTokensPerSecond": 129.309,
+      "usage": {
+        "prompt_tokens": 128853,
+        "total_tokens": 128981,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 128384,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish": "length"
+    }
+  ],
+  "graph-wave": [
+    {
+      "phase": "speed-near1m",
+      "trial": 0,
+      "startedUnix": 1796020288.3191855,
+      "seconds": 236.768,
+      "ttft": 235.568,
+      "decodeTokensPerSecond": 105.798,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 1035232
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "phase": "speed-near1m",
+      "trial": 1,
+      "startedUnix": 1796020525.1134808,
+      "seconds": 5.262,
+      "ttft": 4.044,
+      "decodeTokensPerSecond": 104.318,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "phase": "retrieval",
+      "seconds": 3.714,
+      "usage": {
+        "prompt_tokens": 1035393,
+        "total_tokens": 1035420,
+        "completion_tokens": 27,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "CEDAR-48271, MAPLE-73916, OLIVE-20583",
+      "finish_reason": "stop",
+      "passed": true
+    },
+    {
+      "phase": "continuation",
+      "seconds": 4.079,
+      "usage": {
+        "prompt_tokens": 1035444,
+        "total_tokens": 1035471,
+        "completion_tokens": 27,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "CEDAR-48271, MAPLE-73916, OLIVE-20583",
+      "finish_reason": "stop",
+      "passed": true
+    },
+    {
+      "phase": "tool",
+      "code": "ALPHA",
+      "toolName": "lookup",
+      "arguments": {
+        "code": "ALPHA"
+      },
+      "seconds": 3.894,
+      "usage": {
+        "prompt_tokens": 1035376,
+        "total_tokens": 1035399,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls",
+      "passed": true
+    },
+    {
+      "phase": "answer",
+      "code": "ALPHA",
+      "seconds": 3.732,
+      "usage": {
+        "prompt_tokens": 1035426,
+        "total_tokens": 1035438,
+        "completion_tokens": 12,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "The value for code ALPHA is 173.",
+      "finish_reason": "stop",
+      "passed": true
+    },
+    {
+      "phase": "tool",
+      "code": "BETA",
+      "toolName": "lookup",
+      "arguments": {
+        "code": "BETA"
+      },
+      "seconds": 3.908,
+      "usage": {
+        "prompt_tokens": 1035454,
+        "total_tokens": 1035477,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls",
+      "passed": true
+    },
+    {
+      "phase": "answer",
+      "code": "BETA",
+      "seconds": 3.441,
+      "usage": {
+        "prompt_tokens": 1035504,
+        "total_tokens": 1035517,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "The value for code BETA is 286.",
+      "finish_reason": "stop",
+      "passed": true
+    },
+    {
+      "phase": "tool",
+      "code": "GAMMA",
+      "toolName": "lookup",
+      "arguments": {
+        "code": "GAMMA"
+      },
+      "seconds": 3.2,
+      "usage": {
+        "prompt_tokens": 1035533,
+        "total_tokens": 1035557,
+        "completion_tokens": 24,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls",
+      "passed": true
+    },
+    {
+      "phase": "answer",
+      "code": "GAMMA",
+      "seconds": 3.132,
+      "usage": {
+        "prompt_tokens": 1035585,
+        "total_tokens": 1035598,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "The value for code GAMMA is 391.",
+      "finish_reason": "stop",
+      "passed": true
+    },
+    {
+      "phase": "changed-tool-result",
+      "seconds": 3.124,
+      "usage": {
+        "prompt_tokens": 1035585,
+        "total_tokens": 1035598,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "The value for code GAMMA is 777.",
+      "finish_reason": "stop",
+      "passed": true
+    }
+  ],
+  "confirm-wave": [
+    {
+      "phase": "speed-near1m",
+      "trial": 0,
+      "startedUnix": 1796020586.4527457,
+      "seconds": 4.166,
+      "ttft": 2.954,
+      "decodeTokensPerSecond": 104.798,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "phase": "speed-near1m",
+      "trial": 1,
+      "startedUnix": 1796020590.6435032,
+      "seconds": 4.419,
+      "ttft": 3.201,
+      "decodeTokensPerSecond": 104.321,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0
+        }
+      },
+      "finish_reason": "length"
+    }
+  ],
+  "gpu-memory-summary": {
+    "sampleIntervalSeconds": 2,
+    "workerTimezoneOffset": "+0000",
+    "eager": {
+      "0": {
+        "samples": 127,
+        "totalMiB": 32607,
+        "peakUsedMiB": 31322,
+        "minimumFreeMiB": 788
+      },
+      "1": {
+        "samples": 127,
+        "totalMiB": 32607,
+        "peakUsedMiB": 31322,
+        "minimumFreeMiB": 788
+      },
+      "2": {
+        "samples": 127,
+        "totalMiB": 32607,
+        "peakUsedMiB": 31322,
+        "minimumFreeMiB": 788
+      },
+      "3": {
+        "samples": 127,
+        "totalMiB": 32607,
+        "peakUsedMiB": 31322,
+        "minimumFreeMiB": 788
+      }
+    },
+    "graphReady": {
+      "0": {
+        "samples": 234,
+        "totalMiB": 32607,
+        "peakUsedMiB": 30888,
+        "minimumFreeMiB": 1222
+      },
+      "1": {
+        "samples": 234,
+        "totalMiB": 32607,
+        "peakUsedMiB": 30888,
+        "minimumFreeMiB": 1222
+      },
+      "2": {
+        "samples": 234,
+        "totalMiB": 32607,
+        "peakUsedMiB": 30888,
+        "minimumFreeMiB": 1222
+      },
+      "3": {
+        "samples": 234,
+        "totalMiB": 32607,
+        "peakUsedMiB": 30888,
+        "minimumFreeMiB": 1222
+      }
+    }
+  },
+  "cis-before": {
+    "passed": true,
+    "seconds": 241.97,
+    "first_data_seconds": 238.59,
+    "heartbeat_lines": 16,
+    "done": true,
+    "finish_reason": "stop",
+    "usage": {
+      "prompt_tokens": 1035393,
+      "total_tokens": 1035420,
+      "completion_tokens": 27,
+      "prompt_tokens_details": {
+        "cached_tokens": 0,
+        "created_cache_tokens": 1035232
+      }
+    },
+    "answer": "CEDAR-48271, MAPLE-73916, OLIVE-20583"
+  },
+  "cis-after": {
+    "passed": true,
+    "seconds": 4.96,
+    "first_data_seconds": 4.91,
+    "heartbeat_lines": 1,
+    "done": true,
+    "finish_reason": "stop",
+    "usage": {
+      "prompt_tokens": 1035393,
+      "total_tokens": 1035420,
+      "completion_tokens": 27,
+      "prompt_tokens_details": {
+        "cached_tokens": 1035232,
+        "created_cache_tokens": 0
+      }
+    },
+    "answer": "CEDAR-48271, MAPLE-73916, OLIVE-20583"
+  },
+  "keeper-report": [
+    {
+      "case": "tool_failure",
+      "trial": 1,
+      "model": "qwen-coder-next",
+      "sessionId": "d594c11e-4899-4973-935b-64822a31ab98",
+      "seconds": 27.63,
+      "taskStatus": "complete",
+      "reason": "complete",
+      "rounds": 10,
+      "toolCalls": 9,
+      "failedTools": 1,
+      "pathExercised": true,
+      "independentCheckPassed": true,
+      "inputsPreserved": true,
+      "passed": true,
+      "toolCounts": {
+        "apply_patch": 1,
+        "list_directory": 1,
+        "read_file": 1,
+        "read_files": 1,
+        "run_tests": 1,
+        "update_plan": 4
+      },
+      "planUpdates": 4,
+      "purePlanRounds": 4,
+      "testRunsPassed": 1,
+      "planStepCounts": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "unchangedPlans": 0,
+      "loopStopReason": null,
+      "summaryRequests": 0,
+      "cachedSummaries": 0,
+      "summaryReasoningRetries": 0,
+      "summaryFallbacks": 0,
+      "readStallRecoveries": 0,
+      "reasoningOutputRecoveries": 0,
+      "context": {
+        "compressionThreshold": 824115,
+        "estimateMethod": "启发式估算：ASCII 每字符0.5、非ASCII每字符1.5，加消息封装余量；不是精确分词。图片每张预留16384 token；实际用量以服务返回为准。",
+        "estimatedTokens": 25708,
+        "imageTokenEstimateEach": 16384,
+        "imageTokensReserved": 0,
+        "limit": 1048576,
+        "modelLimit": 1048576,
+        "outputReserved": 16384,
+        "safetyReserved": 2048,
+        "status": "ready",
+        "summaryDeferredSmallPrefix": false,
+        "toolOutputShortened": false,
+        "workingBudget": 1048576
+      },
+      "usage": {
+        "cachedTokens": 17408,
+        "completionTokens": 1305,
+        "promptTokens": 112169
+      },
+      "checkOutput": "",
+      "taskBudget": {
+        "activeSeconds": 1800,
+        "maxRounds": 128,
+        "maxToolCalls": 128
+      },
+      "maxOutputTokens": 16384,
+      "modelId": "cis-model:cis:db8b9ffc34888f2abbba3026a60783af8d0a031a3bed1aaf19bceb7e9218fce6:6bcf811d-da7d-4b1d-bf17-b7d22bc6e290",
+      "modelRevision": "2026-11-29T15:22:15.432476Z",
+      "binarySha256": "40988e9c604993d727f2e491662c5a24f194d7872949988d4a7086cc0107c81a",
+      "promptSha256": "c6bd0af20e13b4947145867eb8038e2066523d2ac3a6ceb78ad08e32eb77e472",
+      "planPhaseContract": null,
+      "strictPassed": true
+    },
+    {
+      "case": "tool_failure",
+      "trial": 2,
+      "model": "qwen-coder-next",
+      "sessionId": "f41d24fa-7616-43e5-b741-406f313dd7f0",
+      "seconds": 26.0,
+      "taskStatus": "complete",
+      "reason": "complete",
+      "rounds": 10,
+      "toolCalls": 9,
+      "failedTools": 1,
+      "pathExercised": true,
+      "independentCheckPassed": true,
+      "inputsPreserved": true,
+      "passed": true,
+      "toolCounts": {
+        "apply_patch": 1,
+        "read_file": 1,
+        "read_files": 1,
+        "run_tests": 1,
+        "update_plan": 5
+      },
+      "planUpdates": 5,
+      "purePlanRounds": 5,
+      "testRunsPassed": 1,
+      "planStepCounts": [
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "unchangedPlans": 0,
+      "loopStopReason": null,
+      "summaryRequests": 0,
+      "cachedSummaries": 0,
+      "summaryReasoningRetries": 0,
+      "summaryFallbacks": 0,
+      "readStallRecoveries": 0,
+      "reasoningOutputRecoveries": 0,
+      "context": {
+        "compressionThreshold": 824115,
+        "estimateMethod": "启发式估算：ASCII 每字符0.5、非ASCII每字符1.5，加消息封装余量；不是精确分词。图片每张预留16384 token；实际用量以服务返回为准。",
+        "estimatedTokens": 25178,
+        "imageTokenEstimateEach": 16384,
+        "imageTokensReserved": 0,
+        "limit": 1048576,
+        "modelLimit": 1048576,
+        "outputReserved": 16384,
+        "safetyReserved": 2048,
+        "status": "ready",
+        "summaryDeferredSmallPrefix": false,
+        "toolOutputShortened": false,
+        "workingBudget": 1048576
+      },
+      "usage": {
+        "cachedTokens": 19584,
+        "completionTokens": 1103,
+        "promptTokens": 111129
+      },
+      "checkOutput": "",
+      "taskBudget": {
+        "activeSeconds": 1800,
+        "maxRounds": 128,
+        "maxToolCalls": 128
+      },
+      "maxOutputTokens": 16384,
+      "modelId": "cis-model:cis:db8b9ffc34888f2abbba3026a60783af8d0a031a3bed1aaf19bceb7e9218fce6:6bcf811d-da7d-4b1d-bf17-b7d22bc6e290",
+      "modelRevision": "2026-11-29T15:22:15.432476Z",
+      "binarySha256": "40988e9c604993d727f2e491662c5a24f194d7872949988d4a7086cc0107c81a",
+      "promptSha256": "c6bd0af20e13b4947145867eb8038e2066523d2ac3a6ceb78ad08e32eb77e472",
+      "planPhaseContract": null,
+      "strictPassed": true
+    }
+  ],
+  "keeper-catalog": {
+    "contextLimit": 1048576,
+    "enabled": true,
+    "id": "6bcf811d-da7d-4b1d-bf17-b7d22bc6e290",
+    "model": "qwen-coder-next",
+    "name": "Qwen Coder Next"
+  },
+  "evaluationDateBeijing": "2026-11-30",
+  "remoteArtifactDirectory": "/opt/cl/share/cangling/llm-serving/deploy/qwen-cuda-graph-resume-20261130",
+  "image": "hub.cangling.cn/docker/vllm/vllm-openai:v0.32.0",
+  "medianDecodeTokensPerSecond": {
+    "baseline": {
+      "short": 7.367,
+      "32k": 7.409,
+      "128k": 7.269
+    },
+    "graph": {
+      "short": 132.541,
+      "32k": 131.9265,
+      "128k": 129.1485
+    },
+    "confirm": {
+      "short": 132.3345,
+      "32k": 131.875,
+      "128k": 129.24599999999998
+    }
+  },
+  "cleanup": {
+    "rollbackTimerInactive": true,
+    "gpuSamplerInactive": true,
+    "isolatedKeeperLoginTokenRemoved": true
+  },
+  "applied": true,
+  "engine": "vLLM",
+  "scope": "Single concurrent request, TP4, 1M, prefix cache; no forced Keeper compaction/no-progress stress cases this round.",
+  "startupLogAuditCorrection": {
+    "pod": "qwen-coder-next-646947c49b-gbp7h",
+    "readyUtc": "2026-11-30T06:31:01Z",
+    "startupAllocatorOomRetryWarnings": 2340,
+    "inferenceAllocatorOomRetryWarnings": 0,
+    "inferenceErrorLines": 0,
+    "firstRetryUtc": "2026-11-30T06:30:22.894343765Z",
+    "lastRetryUtc": "2026-11-30T06:30:28.769995004Z",
+    "note": "Startup allocator retries recovered before readiness. Prior report matched exception strings and missed these warnings; no inference retry/error lines were observed."
+  }
+}

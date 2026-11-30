@@ -178,7 +178,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
         for(const key of ['runs','tasks']){const id=key==='runs'?'id':'responseId';for(const current of agent.detail[key] || []){const index=(data[key] || []).findIndex(v=>v[id]===current[id]);if(index<0)(data[key] ||= []).push(current);else if((current.updatedAt || 0)>(data[key][index].updatedAt || 0))data[key][index]=current;}}
       }
       agent.detail=data;if(data.session?.projectId){agent.project=data.session.projectId;const project=agent.projects.find(p=>p.id===agent.project);if(project)agent.earth?.followProject?.(project)?.catch(error=>notice(String(error)));}agent.history?.remember(data.session);renderModel(data.model);localStorage.setItem(sessionStorageKey(),session);renderProjects();renderSessions();renderConversation();poll();notice();if(focusInput)$('#agent-input').focus();return true;
-    }catch(error){if(generation===agent.generation){if(String(error).includes('不属于当前账号'))clearSelected();notice(String(error));}return false;}
+    }catch(error){if(generation===agent.generation){if(String(error).includes('不属于当前账号'))clearSelected();else poll();notice(String(error));}return false;}
   }
   function poll(){
     clearTimeout(agent.timer);
@@ -255,7 +255,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     }
 
     let budgetSelect=$('#agent-context-budget');if(!budgetSelect){budgetSelect=document.createElement('select');budgetSelect.id='agent-context-budget';budgetSelect.className='btn';budgetSelect.setAttribute('aria-label','会话上下文工作预算');$('#agent-budget-field').insertBefore(budgetSelect,$('#agent-budget-field small'));budgetSelect.onchange=async()=>{const session=agent.selected,epoch=agent.identityEpoch;try{const detail=await invoke('agent_context_budget',{sessionId:session,workingBudget:Number(budgetSelect.value)});if(agent.selected===session&&epoch===agent.identityEpoch){agent.detail=detail;renderModel(agent.detail.model);renderConversation();}}catch(e){if(agent.selected===session&&epoch===agent.identityEpoch){renderModel(agent.detail.model);notice(String(e));}}};}
-    const policy=agent.detail.contextPolicy;budgetSelect.replaceChildren();for(const size of [...new Set([16384,32768,65536,131072,policy?.workingBudget].filter(Boolean))].sort((a,b)=>a-b)){if(size>(policy?.modelLimit||32768))continue;const option=document.createElement('option');option.value=String(size);option.textContent='上下文 '+Math.round(size/1024)+'K';budgetSelect.append(option);}budgetSelect.value=String(policy?.workingBudget||32768);budgetSelect.disabled=!agent.selected||agent.detail.modelPending;budgetSelect.title='服务配置上限 '+(policy?.modelLimit||32768)+' token；工作预算包含预留输出，按启发式估算提前压缩。';
+    const policy=agent.detail.contextPolicy;budgetSelect.replaceChildren();for(const size of [...new Set([16384,32768,65536,131072,262144,524288,1048576,policy?.workingBudget].filter(Boolean))].sort((a,b)=>a-b)){if(size>(policy?.modelLimit||32768))continue;const option=document.createElement('option');option.value=String(size);option.textContent='上下文 '+(size>=1048576?size/1048576+'M':Math.round(size/1024)+'K');budgetSelect.append(option);}budgetSelect.value=String(policy?.workingBudget||32768);budgetSelect.disabled=!agent.selected||agent.detail.modelPending;budgetSelect.title='服务配置上限 '+(policy?.modelLimit||32768)+' token；工作预算包含预留输出，按启发式估算提前压缩。';
 
     if(!config)return;
     renderSecurity();
@@ -269,10 +269,10 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     const enabled=config.enabled && config.hasApiKey;
     const picker=$('#agent-model-picker'),menu=$('#agent-model-menu');
     const available=(config.servers || []).filter(server=>server.enabled && server.hasApiKey);
-    $('#agent-model-label').textContent=enabled?config.name+' · '+config.model:available.length?'选择模型':'本地工具模式';
+    $('#agent-model-label').textContent=enabled?(config.model || '模型未记录'):available.length?'选择模型':'本地工具模式';
     const followsProfile=!!agent.detail.agentProfile,profileLabel=$('#agent-profile-model-label');
     picker.hidden=followsProfile;profileLabel.hidden=!followsProfile;
-    profileLabel.textContent=followsProfile?(config.model || config.name || '模型不可用')+' · 跟随智能体':'';
+    profileLabel.textContent=followsProfile?(config.model || '模型不可用'):'';
     profileLabel.title=followsProfile?((config.name || 'LLM')+' · '+(config.model || '模型不可用')+'；在智能体配置中修改模型'+(enabled?'':'（当前模型不可用）')):'';
     picker.dataset.available=String(available.length);picker.disabled=!available.length || !!agent.detail.modelPending || !!agent.detail.agentProfile;
     picker.title=available.length?'选择当前对话使用的 LLM Server':'到账户 → 模型服务，启用并配置模型';
@@ -280,7 +280,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     for(const server of available){
       const current=enabled && server.id===config.activeServerId;
       const item=element('button','agent-model-option'+(current?' selected':''));item.type='button';item.setAttribute('role','menuitemradio');item.setAttribute('aria-checked',String(current));
-      const info=element('span','agent-model-option-info');info.append(element('strong','',server.name),element('small','',server.model+' · '+(server.source==='cis'?'CIS 代理':'本地配置')));
+      const info=element('span','agent-model-option-info');info.append(element('strong','',server.model || '模型未记录'));item.title=server.name+' · '+(server.source==='cis'?'CIS 代理':'本地配置');
       item.append(info,element('span','agent-model-option-check',current?'✓':''));
       item.onclick=()=>chooseModel(server.id);menu.append(item);
     }
@@ -509,7 +509,18 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   function visibleMessages(){
     const groups=agent.detail.replyGroups || [],messages=agent.detail.messages;
     const alternatives=new Set(groups.flatMap(g=>(g.allVersionIds || g.versionIds).slice(1)));
-    return messages.filter(m=>!alternatives.has(m.id)).map(m=>{
+    const errorOwners=new Map();let previousAssistant=null;
+    for(const message of messages){
+      if(message.role==='user')previousAssistant=null;
+      if(message.role==='assistant')previousAssistant=message.id;
+      if(message.role==='error')errorOwners.set(message.id,message.modelMetadata?.responseId || previousAssistant);
+    }
+    return messages.filter(m=>{
+      if(alternatives.has(m.id))return false;
+      if(m.role!=='error')return true;
+      const owner=errorOwners.get(m.id),group=groups.find(g=>(g.allVersionIds || g.versionIds).includes(owner));
+      return !group || group.selectedId===owner;
+    }).map(m=>{
       const group=groups.find(g=>g.rootId===m.id);if(!group)return m;
       const chosen=messages.find(v=>v.id===group.selectedId);if(!chosen)return null;
       return {...chosen,displayCreatedAt:chosen.createdAt,createdAt:m.createdAt,replyGroup:group};
@@ -580,6 +591,16 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     history.ontoggle=()=>{if(!history.isConnected)return;agent.executionHistoryOpen ||= new Set();if(history.open)agent.executionHistoryOpen.add(entry.id);else agent.executionHistoryOpen.delete(entry.id);};
   }
 
+  function updateReplyElapsed(now=Date.now()){
+    for(const node of document.querySelectorAll('.agent-reply-elapsed')){
+      const start=Number(node.dataset.start),end=node.dataset.running==='true'?now:Number(node.dataset.end);
+      if(!Number.isFinite(start)||start<=0||!Number.isFinite(end)){node.hidden=true;continue;}
+      const seconds=Math.max(0,Math.floor((end-start)/1000)),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60),rest=seconds%60;
+      const duration=hours?`${hours}小时${minutes}分${rest}秒`:minutes?`${minutes}分${rest}秒`:`${rest}秒`;
+      node.textContent=' · '+(node.dataset.running==='true'?'已用时 ':'总耗时 ')+duration;
+      node.hidden=false;
+    }
+  }
   function renderConversation(){
   function presentationSegments(entry){
     const p=entry.modelMetadata?.presentation,content=entry.content||'';
@@ -622,6 +643,14 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
           const label=entry.role==='error'?'模型调用失败':metadata.source==='local'?'本地工具':(metadata.agentProfile?.name?metadata.agentProfile.name+' · ':'')+(metadata.model || '模型未记录');
           const heading=element('span','agent-message-label agent-reply-model',label);
           if(entry.role==='assistant' && metadata.agentProfile?.icon && window.createKeeperProfileIcon)heading.prepend(window.createKeeperProfileIcon(metadata.agentProfile.icon,'profile-avatar-reply'));
+          const timingTask=agent.detail.tasks?.find(task=>task.responseId===entry.id);
+          if(entry.role==='assistant' && timingTask){
+            const start=Number(timingTask.createdAt || entry.displayCreatedAt || entry.createdAt),terminal=['complete','failed','stopped','interrupted'].includes(timingTask.status);
+            if(Number.isFinite(start)&&start>0&&(!terminal||Number(timingTask.updatedAt)>0)){
+              const elapsed=element('span','agent-reply-elapsed');elapsed.dataset.start=String(start);elapsed.dataset.end=String(timingTask.updatedAt);elapsed.dataset.running=String(!terminal);
+              elapsed.title='本次任务从开始到结束的总耗时，包含模型生成、工具执行和等待确认。';heading.append(elapsed);
+            }
+          }
           if(metadata.requestedModel && metadata.requestedModel!==metadata.model)heading.title='请求模型：'+metadata.requestedModel+'；服务端返回模型：'+metadata.model;
           const replyHeader=element('div','agent-reply-header'),identity=element('span','agent-reply-identity'),indicators=element('div','agent-reply-indicators');
           if(entry.role==='assistant')identity.append(message.querySelector(':scope > .agent-reply-number'));identity.append(heading);replyHeader.append(identity,indicators);
@@ -803,6 +832,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     if(draft && draft.dataset.sessionId===(agent.selected || '')){container.append(draft);$('#agent-welcome').hidden=true;}
     if(follow)timeline.scrollTop=timeline.scrollHeight;
     window.keeperThreadNav?.update({messages:visibleMessages(),detail:agent.detail});
+    updateReplyElapsed();
   }
   document.addEventListener('click',event=>{for(const summary of document.querySelectorAll('.agent-task-summary[open]'))if(!summary.contains(event.target))summary.open=false;});
   document.addEventListener('scroll',event=>{for(const summary of document.querySelectorAll('.agent-task-summary[open]'))if(!summary.contains(event.target))summary.open=false;},true);
@@ -831,7 +861,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   window.__KEEPER__.event.listen('agent-task-update',event=>{
     const task=event.payload;if(task.sessionId!==agent.selected || agent.detail.sessionId!==agent.selected)return;
     agent.detail.tasks ||= [];const index=agent.detail.tasks.findIndex(t=>t.responseId===task.responseId);
-    if(index<0)agent.detail.tasks.push(task);else agent.detail.tasks[index]=task;
+    if(index<0)agent.detail.tasks.push(task);else agent.detail.tasks[index]={...agent.detail.tasks[index],...task};
     renderConversation();
   });
   async function reviewAgentTool(run,approved){
@@ -842,6 +872,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     catch(error){notice(String(error));}finally{agent.reviewing.delete(run.id);if(agent.selected===session)renderConversation();}
   }
   setInterval(updateMessageTimes,30000);
+  setInterval(updateReplyElapsed,1000);
   function renderApprovalDock(){
     const compose=$('#agent-compose');if(!compose)return;
     let dock=$('#agent-approval-dock');
@@ -906,11 +937,13 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     };
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',toolIcons[run.tool] || 'M9 3h6l1 4 4 1v8l-4 1-1 4H9l-1-4-4-1V8l4-1Z');icon.append(path);
     const title=run.tool==='load_skill'?'加载技能 · '+(run.arguments?.name || ''):run.review?.kind==='mcp'?'MCP · '+run.review.server+' · '+run.review.tool:titleFor(run.tool);
+    let reused=false;try{reused=JSON.parse(run.output || '{}').reused===true;}catch{}
     const toggle=element('span','agent-run-details-toggle',card.open?'收起':'详情');
-    header.append(icon,element('strong','agent-run-title',title),element('span','run-state',statusNames[run.status] || run.status),toggle);card.append(header);
+    header.append(icon,element('strong','agent-run-title',title),element('span','run-state',reused?'已复用':statusNames[run.status] || run.status),toggle);card.append(header);
     card.ontoggle=()=>{toggle.textContent=card.open?'收起':'详情';};
     if(run.responseId){
       if(run.review?.approvalReason)card.append(element('div','agent-approval-audit',(run.review.approvalSource==='policy'?'自动批准 · ':'需要确认 · ')+run.review.approvalReason));
+      if(run.review?.rerunReason)card.append(element('div','agent-command-meta','重测原因：'+run.review.rerunReason));
       if(run.review?.kind==='file'){
         card.append(element('div','agent-review-path',(run.review.newFile?'新建文件：':'修改文件：')+run.review.path));
         const summary=run.review.changeSummary;
@@ -999,7 +1032,6 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     showConversation();
     try{clearTimeout(agent.timer);const session=await invoke('agent_new_session',{projectId:agent.project});await bootstrap();await select(session.id);$('#agent-input').focus();}catch(error){notice(String(error));}
   }
-  $('#agent-tool-toggle').onclick=()=>{closeModelMenu();$('#agent-tool-panel').hidden=!$('#agent-tool-panel').hidden;};
   document.addEventListener('click',event=>{if(!event.target.closest('.agent-compose-area'))$('#agent-tool-panel').hidden=true;});
   function closeAccountMenu(restoreFocus=false){
     $('#agent-settings-menu').hidden=true;$('#agent-settings-toggle').setAttribute('aria-expanded','false');
@@ -1017,9 +1049,25 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     $(page==='profile'?'#account-page-title':'#settings-page-title').focus();if(page==='profile')loadMcp();
   }
   function updateAccount(login={}){
-    const name=login.loggedIn?(login.username || login.nickname || '已登录'):'未登录';
-    $('#agent-username').textContent=name;$('#agent-username').title=name;
-    $('#agent-avatar').textContent=login.loggedIn?Array.from(name).slice(0,2).join('').toUpperCase():'灵';
+    const username=(login.username || '').trim(),nickname=(login.nickname || '').trim();
+    const name=login.loggedIn?(nickname || username || '已登录'):'未登录';
+    $('#agent-display-name').textContent=name;$('#agent-display-name').title=name;
+    $('#agent-username').textContent=username;$('#agent-username').title=username;
+    $('#agent-username').hidden=!login.loggedIn || !nickname || nickname===username;
+    const avatar=$('#agent-avatar'),fallback=login.loggedIn?Array.from(name).slice(0,2).join('').toUpperCase():'灵';
+    avatar.replaceChildren(document.createTextNode(fallback));
+    if(login.loggedIn && typeof login.avatar==='string' && login.avatar.trim()){
+      try{
+        const raw=login.avatar.trim(),base=new URL((login.serverUrl || location.origin).replace(/\/?$/,'/'));
+        const url=new URL(raw.startsWith('//')?raw:raw.replace(/^\/+/,'').replace(/^(https?:)/,'$1'),base);
+        const imageData=/^data:image\/(png|jpeg|gif|webp);base64,/i.test(raw);
+        if((['https:','http:'].includes(url.protocol) && !url.username && !url.password) || imageData){
+          const image=document.createElement('img');image.alt='';image.referrerPolicy='no-referrer';image.decoding='async';
+          image.onerror=()=>{if(avatar.contains(image))avatar.replaceChildren(document.createTextNode(fallback));};
+          image.src=imageData?raw:url.href;avatar.replaceChildren(image);
+        }
+      }catch{}
+    }
     $('#agent-menu-logout').disabled=!login.loggedIn;$('#cis-model-refresh').disabled=!login.loggedIn;$('#cis-model-manage').disabled=!login.loggedIn;$('#cis-model-my-usage').disabled=!login.loggedIn;$('#cis-model-all-usage').disabled=!login.loggedIn;
     $('#agent-menu-logout').title=login.loggedIn?'退出当前账号':'当前未登录';
   }
@@ -1047,6 +1095,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   window.__KEEPER__.event.listen('keeper-account-changed',()=>refreshAccountSessions());
   window.__KEEPER__.event.listen('keeper-model-catalog',()=>bootstrap().then(()=>agent.selected && select(agent.selected)).catch(error=>notice(String(error))));
   invoke('get_login_status').then(login=>{updateAccount(login);if(login.loggedIn)invoke('agent_cis_models_refresh').then(()=>bootstrap().then(()=>agent.selected && select(agent.selected))).catch(()=>{});if(loginIdentity===null)loginIdentity=JSON.stringify([login.loggedIn,login.serverUrl,login.userId,login.username]);}).catch(()=>updateAccount());
+  window.addEventListener('keeper-open-update',()=>{openSettings('profile');$('#app-update-btn')?.focus();});
   $('#agent-account').onclick=()=>{if($('#agent-shell').classList.contains('agent-sidebar-collapsed')){if($('#agent-settings-menu').hidden)openAccountMenu();else closeAccountMenu(true);}else openSettings('profile');};
   $('#agent-settings-toggle').onclick=()=>{if($('#agent-settings-menu').hidden)openAccountMenu();else closeAccountMenu(true);};
   $('#agent-settings-toggle').oncontextmenu=event=>{event.preventDefault();openAccountMenu();};

@@ -14,6 +14,8 @@ class API(http.server.BaseHTTPRequestHandler):
    if mode=='block':entered.set();block.wait(20)
    if mode=='fail':self.send_response(503);self.end_headers();return
    self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers()
+   if mode in ['reasoning','reasoning_always'] and (body.get('reasoning_effort')!='none' or mode=='reasoning_always'):
+    self.wfile.write(json.dumps({'choices':[{'finish_reason':'length','message':{'content':None,'reasoning_content':'Private summary reasoning'}}],'usage':{'prompt_tokens':100,'completion_tokens':2048,'completion_tokens_details':{'reasoning_tokens':2048}}}).encode());return
    try:self.wfile.write(json.dumps({'choices':[{'finish_reason':'stop','message':{'content':'历史目标：开发示例；保留约束：使用 SQLite；待办：验证刷新。'}}], 'usage':{'prompt_tokens':100,'completion_tokens':20}}).encode())
    except BrokenPipeError:pass
   else:
@@ -95,11 +97,24 @@ with tempfile.TemporaryDirectory(prefix='keeper-context-') as folder:
   assert len(td['runs'])==16 and all(len(r['output'])>10000 for r in td['runs']),[(r['tool'],r['status'],len(r['output'])) for r in td['runs']]
   assert td['messages'][-1]['modelMetadata']['context']['status']=='compacted'
   mode='bodies';fresh=call('agent_new_session')['id'];(root/'fresh.py').write_text('def fresh(): return 42\n');(root/'fresh_tests.py').write_text(('# file body validation '+('x'*30)+'\n')*50+'# LATEST_BODY_END\n');call('agent_send_message',{'sessionId':fresh,'content':'读取当前文件正文并保持末尾内容'});fd=wait(fresh);assert fd['messages'][-1]['content']=='测试回复',fd['messages'][-1]
+  mode='reasoning';r=seed();call('agent_send_message',{'sessionId':r,'content':'验证推理摘要恢复'});rd=wait(r);rm=rd['messages'][-1]['modelMetadata'];assert rm['context']['status']=='compacted' and rm['contextSummaryReasoningRetries']>=1;assert rm.get('contextSummaryFallbacks',0)==0;assert not any('Private summary reasoning' in m['content'] for m in rd['messages'])
+  mode='reasoning_always';r=seed();call('agent_send_message',{'sessionId':r,'content':'验证摘要恢复有界'});rd=wait(r);rm=rd['messages'][-1]['modelMetadata'];assert rm['context']['status']=='fallback' and rm['contextSummaryReasoningRetries']>=1 and rm['contextSummaryRequests']==2*rm['contextSummaryReasoningRetries'];assert rm['contextSummaryFallbacks']>=1
   mode='fail';f=seed();call('agent_send_message',{'sessionId':f,'content':'摘要失败'});d=wait(f);assert d['messages'][-1]['modelMetadata']['context']['status']=='fallback',d['messages'][-1]
   mode='block';b=seed();call('agent_send_message',{'sessionId':b,'content':'停止压缩'});assert entered.wait(5)
   assert detail(b)['messages'][-1]['modelMetadata']['context']['status']=='compressing'
   call('agent_stop_generation',{'sessionId':b,'messageId':detail(b)['streamingMessageId']});d=wait(b);assert d['messages'][-1]['modelMetadata']['generationStatus']=='stopped',d['messages'][-1]
-  block.set();print('PASS: compaction, recent/raw history, SQLite summary, exact-prefix cache, usage, restart, failure fallback, stop')
+  block.set();mode='ok'
+  # A large catalog limit must survive save, session policy and generation.
+  large_args={'name':'Large window','enabled':True,'baseUrl':f'http://127.0.0.1:{api.server_port}','model':'large-fixture','apiKey':'fixture-only-key','contextLimit':1048576}
+  large=next(m for m in call('agent_model_save',large_args)['servers'] if m['model']=='large-fixture')
+  large_session=call('agent_new_session')['id'];ld=call('agent_session_model',{'sessionId':large_session,'id':large['id']})
+  assert ld['contextPolicy']['modelLimit']==1048576 and ld['contextPolicy']['workingBudget']==1048576,ld['contextPolicy']
+  call('agent_send_message',{'sessionId':large_session,'content':'检查大窗口默认预算'});ld=wait(large_session);assert ld['messages'][-1]['content']=='测试回复'
+  assert ld['contextPolicy']['workingBudget']==1048576
+  assert call('agent_context_budget',{'sessionId':large_session,'workingBudget':262144})['contextPolicy']['workingBudget']==262144
+  try:call('agent_model_save',{**large_args,'id':large['id'],'contextLimit':1048577});raise AssertionError('oversized model context accepted')
+  except urllib.error.HTTPError:pass
+  print('PASS: compaction, recent/raw history, SQLite summary, exact-prefix cache, usage, restart, failure fallback, stop, 1M model/session budget')
  finally:
   block.set()
   if process and process.poll() is None:process.terminate();process.wait(10)

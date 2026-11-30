@@ -1146,8 +1146,17 @@ async function installRootCertificate() {
 
 // ---- app self-update -------------------------------------------------------
 
+function renderBrandUpdate(s) {
+  const hint=document.getElementById('agent-brand-update');if(!hint)return;
+  const available=!!(s?.updateAvailable && !s.error);
+  hint.hidden=!available;
+  hint.textContent=available?'有新版本':'';
+  hint.title=available?'发现新版本 '+s.latest+'，点击查看更新':'';
+  hint.setAttribute('aria-label',available?'发现新版本 '+s.latest+'，查看更新':'查看更新');
+}
 function renderAppUpdate() {
   const s = state.appUpdate;
+  renderBrandUpdate(s);
   const current=document.getElementById('account-current-version');
   const status=document.getElementById('account-update-status');
   if(current && s?.current)current.textContent=s.current;
@@ -1288,6 +1297,7 @@ function renderLoginStatus() {
   updateSyncBtn();
   window.dispatchEvent(new CustomEvent("keeper-login-state", { detail: {
     loggedIn: !!s.loggedIn, username: s.username || "", nickname: s.nickname || "",
+    avatar: s.avatar || "", serverUrl: s.serverUrl || "", userId: s.userId || 0,
   }}));
 }
 
@@ -4113,3 +4123,5 @@ loginFormEl.elements.server_url.addEventListener('input',()=>{
   ++loginCaptchaSequence;clearTimeout(loginCaptchaTimer);loginFormEl.elements.code.value='';loginFormEl.elements.captcha_uuid.value='';document.getElementById('login-captcha-image').hidden=true;document.getElementById('login-captcha-placeholder').hidden=false;document.getElementById('login-captcha-placeholder').textContent='加载中…';
   loginCaptchaTimer=setTimeout(refreshLoginCaptcha,400);
 });
+
+document.getElementById('agent-brand-update')?.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('keeper-open-update')));

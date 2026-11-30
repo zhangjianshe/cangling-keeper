@@ -89,3 +89,23 @@ turns the original failed sample into a first-pass success.
 
 See [the complete report](../../docs/evaluations/2026-11-28-qwen-long-128.md) and
 [per-stage evidence](../../docs/evaluations/2026-11-28-qwen-long-128.json).
+
+### Inkling-2-Mini reasoning-model evaluation
+
+Use the shared `inkling-2-mini` catalog entry with its 65536-token context window:
+
+```bash
+python3 scripts/eval-react-resilience.py --execute \
+  --source-data /zjs/satway/.local/share/cn.cangling.keeper \
+  --output /tmp/keeper-inkling-new-run --model inkling-2-mini \
+  --cases long_task --rounds 128 --tools 128 --active-seconds 1800 \
+  --working-budget 65536 --output-tokens 16384
+```
+
+`--output-tokens` includes reasoning tokens. Its default remains 4096 for existing
+benchmark compatibility; Keeper still caps the effective budget to a quarter of
+the working window. Reports record the effective `maxOutputTokens`, reasoning
+output recoveries and repeated-read recoveries. Preserve failed trials and
+model-declined loop probes; a model stopping the deliberate loop itself does not
+prove that Keeper's loop guard ran. Additional tests must use a new file so the
+supplied acceptance file remains byte-for-byte unchanged.

@@ -27,7 +27,9 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--model', default='qwen-coder-next')
     parser.add_argument('--repeats', type=int, choices=range(1, 11), default=1)
-    parser.add_argument('--working-budget',type=int,choices=[16384,32768,65536,131072])
+    parser.add_argument('--working-budget',type=int,choices=[16384,32768,65536,131072,262144,524288,1048576])
+    parser.add_argument('--output-tokens',type=int,choices=[1024,2048,4096,8192,16384,32768,65536],default=4096,
+        help='Per-request output budget, including model reasoning; capped by the working window')
     parser.add_argument('--rounds', type=int, choices=range(1,129), default=16)
     parser.add_argument('--tools', type=int, choices=range(8,129), default=40)
     parser.add_argument('--active-seconds', type=int, choices=range(60,1801), default=300)
@@ -96,7 +98,7 @@ def main():
         start()
         models = call('agent_model_config')['servers']
         model = next(m for m in models if m['model'] == args.model and m['enabled'])
-        call('agent_model_output_budget', {'id': model['id'], 'maxOutputTokens': 4096})
+        call('agent_model_output_budget', {'id': model['id'], 'maxOutputTokens': args.output_tokens})
         for trial, case in [(trial, case) for trial in range(1, args.repeats + 1) for case in args.cases]:
             label = case if args.repeats == 1 else f'{case}-trial{trial}'
             project = call('agent_new_project', {'name': 'Live ReAct ' + label})
@@ -214,14 +216,16 @@ def main():
             scored = subprocess.run(['python3', '-c', checks], cwd=root, capture_output=True, text=True, timeout=15)
             answer = next(m for m in reversed(detail['messages']) if m['role'] == 'assistant')
             metadata = answer.get('modelMetadata', {})
+            with sqlite3.connect(data / 'data.sql') as db:
+                cached_summaries=db.execute('SELECT count(*) FROM agent_context_summaries WHERE session_id=?',(session,)).fetchone()[0]
             preserved = all((root / name).read_text() == text for name, text in files.items() if case not in ('tool_failure', 'planned_work','long_task') or name.startswith('test_') or name in ('sample.csv','repeat.txt'))
             failed = [r for r in detail['runs'] if r['status'] == 'failed']
             if case == 'long_task':
-                exercised = loop_stop_reason=='no_progress' and metadata.get('contextSummaryRequests',0)>0 and any(r['status']=='failed' and r['tool']=='read_file' and r['arguments'].get('path')=='absent_requirements.md' for r in detail['runs'])
+                exercised = loop_stop_reason=='no_progress' and cached_summaries>0 and any(r['status']=='failed' and r['tool']=='read_file' and r['arguments'].get('path')=='absent_requirements.md' for r in detail['runs'])
             elif case == 'tool_failure':
                 exercised = any(r['tool'] == 'read_file' and r['arguments'].get('path') == 'absent_notes.md' for r in failed)
             elif case == 'compaction':
-                exercised = metadata.get('contextSummaryRequests', 0) > 0
+                exercised = cached_summaries > 0
             elif case == 'loop_recovery':
                 exercised = loop_stop_reason == 'no_progress'
             else:
@@ -240,9 +244,9 @@ def main():
                 'toolCounts': counts, 'planUpdates': len(plan_runs), 'purePlanRounds': pure_plan_rounds, 'testRunsPassed': len(successful_tests),
                 'planStepCounts': [len(r['arguments'].get('plan', [])) for r in plan_runs],
                 'unchangedPlans': sum(json.loads(r.get('output') or '{}').get('unchanged') is True for r in plan_runs),
-                'loopStopReason': loop_stop_reason, 'summaryRequests': metadata.get('contextSummaryRequests', 0), 'context': metadata.get('context'),
+                'loopStopReason': loop_stop_reason, 'summaryRequests': metadata.get('contextSummaryRequests', 0), 'cachedSummaries':cached_summaries,'summaryReasoningRetries':metadata.get('contextSummaryReasoningRetries',0),'summaryFallbacks':metadata.get('contextSummaryFallbacks',0), 'readStallRecoveries':metadata.get('readStallRecoveries',0), 'reasoningOutputRecoveries':metadata.get('reasoningOutputRecoveries',0), 'context': metadata.get('context'),
                 'usage': metadata.get('usage'), 'checkOutput': scored.stdout + scored.stderr,
-                'taskBudget':metadata.get('taskBudget'),'modelId':model['id'],'modelRevision':model.get('revision'),'binarySha256':binary_sha256,
+                'taskBudget':metadata.get('taskBudget'),'maxOutputTokens':metadata.get('maxOutputTokens'),'modelId':model['id'],'modelRevision':model.get('revision'),'binarySha256':binary_sha256,
                 'promptSha256': hashlib.sha256(actual_task_prompt.encode()).hexdigest()}
             successful_plans = [r for r in plan_runs if r['status'] == 'succeeded']
             latest_plan = successful_plans[-1]['arguments'].get('plan', []) if successful_plans else []

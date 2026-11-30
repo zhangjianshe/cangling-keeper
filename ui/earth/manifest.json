@@ -1,6 +1,6 @@
 {
-  "builtAt": "2026-11-28T04:33:38.877884+00:00",
-  "sourceCommit": "93e38ee4254239ad8886a8280b07d8268c4dcdb1",
+  "builtAt": "2026-11-30T10:00:46.740707+00:00",
+  "sourceCommit": "85aa973f4793ae8076c255213a8f7d008f632462",
   "dirtyWorkingTree": true,
   "sourceSha256": {
     "Cargo.lock": "71ead7d340132d9c501bb5f4f37c8ba1f4087de4437ce067e949e3be0093467d",
@@ -43,7 +43,7 @@
     "src/image_layer.wgsl": "f47dcc9885c10bf0eebc7b57518477783bd7b8f3f5892e21c6893da5bdcbad0f",
     "src/keeper_bridge.rs": "e280ebfccad69cea4d60c3f17b935c619cfa9a96072febf9a1f610592c5df3a1",
     "src/keeper_camera.rs": "30d2841b99dfa0b15cc0d1d76aae7424d53f237de7cf690655febc542039f52e",
-    "src/keeper_renderer.rs": "3916b37cc62dd66b930944da4a3aec5a88c96521d683ae952540531b25f56dbc",
+    "src/keeper_renderer.rs": "a0d64305b2d0eb74476ca4a841d1093083ad0492b9b5f59d5505cd8c292468fc",
     "src/lib.rs": "4f69bb3b987fc2db4220ab9de5096be256e530c50cae40c1dcc76f3a91dedb70",
     "src/main.rs": "743eef96991f9cd516e336c9a4bf974dff0ad20e2fb0eb2e506161a467ad6601",
     "src/marker.rs": "c585c407ab2ce1917e7bd2cfbab9eedc5ab84f1843c6bd155819a683fa0b013b",
@@ -57,7 +57,7 @@
     "src/navigation.wgsl": "1842570208a54741f7a41e1fbce008ac8cbec675dfacc21afb84e475b012f865",
     "src/placenames.rs": "a241c516ff1b31df7d4b02155a6cd06369bbc7a8556b226f84107b15a64d9a77",
     "src/profile.rs": "46079037c1318ab3027c1d31b5f048498e735a074bc4fad6497ac3057f00eea2",
-    "src/renderer.rs": "7ff2115d12152e0ce10b1ee306a33480651253930a79fdb2f7787e9895419ea6",
+    "src/renderer.rs": "b034a2aefc7b91eae2fc6b29f166149ab91b89dcdb34f81b05af97c0274405b4",
     "src/sky.rs": "2b77d322cc7717da87b4edaa882bc675473c84c4faab924f1cf781b76d91453c",
     "src/sky.wgsl": "dfae2d286321272fe205d25cfb30ede3a78d893e6f2c0d0770a82587d82e158b",
     "src/terrain.rs": "bc6252f0753aae35e3f9cc8cd03c6580f4b8ca7785881b9ea08fbf5738d5a931",
@@ -75,7 +75,7 @@
   },
   "artifacts": {
     "pkg/cangling_desktop.js": "e8bd6636a932b832c534123b24c92ce801575be89746b8664641d0495d2f4469",
-    "pkg/cangling_desktop_bg.wasm": "1cdece1709e76a97873cec4b2d3db79c964022ee878469d1cf400fef191caf83"
+    "pkg/cangling_desktop_bg.wasm": "65631d1abd83d462c0bfd111a2662fe2b342942457e4dc5a8b16f280f5914f09"
   },
   "wasmBindgen": "wasm-bindgen 0.2.129"
 }

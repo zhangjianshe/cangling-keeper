@@ -15,6 +15,8 @@ pub const SETTING_SERVER_URL: &str = "server_url";
 pub const SETTING_TOKEN: &str = "login_token";
 pub const SETTING_NICKNAME: &str = "login_nickname";
 pub const SETTING_USERNAME: &str = "login_username";
+pub const SETTING_AVATAR: &str = "login_avatar";
+pub const SETTING_AVATAR_CHECKED: &str = "login_avatar_checked";
 pub const SETTING_USER_ID: &str = "login_user_id";
 
 /// Generic server response envelope: `{ code, message, success, data }`.
@@ -670,4 +672,13 @@ mod cis_login_tests {
         let login=login_cis(&format!("http://{address}/ib"),"tester","test-only-password","1234","captcha-id").await.unwrap();
         assert_eq!(login.user_id,12);assert_eq!(login.token,"test-token");task.abort();
     }
+}
+
+/// Fetch the current user's configured avatar using the existing authenticated CIS API.
+pub(crate) async fn current_profile(server: &str, token: &str) -> Result<serde_json::Value,String> {
+    let response=client()?.post(format!("{}/api/v1/user/queryApiUserInfo",normalize_server_url(server)?))
+        .header("API-TOKEN",token).json(&serde_json::json!({})).timeout(std::time::Duration::from_secs(5))
+        .send().await.map_err(|e|e.to_string())?;
+    let profile:serde_json::Value=unwrap_envelope(response.text().await.map_err(|e|e.to_string())?).await?;
+    Ok(serde_json::json!({"avatar":profile["avatar"].as_str().unwrap_or(""),"nickname":profile["userInfo"]["nickName"].as_str().unwrap_or("")}))
 }

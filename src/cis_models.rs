@@ -184,7 +184,7 @@ pub(crate) async fn refresh(core: &Arc<AppState>) -> Result<Value, String> {
         }
         let limit = m["contextLimit"]
             .as_i64()
-            .filter(|x| (16384..=131072).contains(x))
+            .filter(|x| (16384..=1048576).contains(x))
             .ok_or("CIS 上下文预算无效")?;
         parsed.push((
             id,

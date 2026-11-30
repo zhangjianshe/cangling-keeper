@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{JSDOM}=require('jsdom');
+const dom=new JSDOM(fs.readFileSync('ui/index.html','utf8'),{url:'http://localhost/',runScripts:'outside-only'}),document=dom.window.document,context=dom.getInternalVMContext(),source=fs.readFileSync('ui/agent.js','utf8');context.$=s=>document.querySelector(s);
+vm.runInContext(source.slice(source.indexOf('  function updateAccount('),source.indexOf('  async function refreshAccountSessions(')),context);
+const login={loggedIn:true,username:'admin',serverUrl:'https://cis.example/ib',avatar:'/uploads/avatar.png'};
+const main=fs.readFileSync('ui/main.js','utf8'),eventStart=main.indexOf('  window.dispatchEvent(new CustomEvent("keeper-login-state", { detail: {'),eventEnd=main.indexOf('  }}));',eventStart)+7;
+let forwarded;dom.window.addEventListener('keeper-login-state',event=>forwarded=event.detail);context.s={...login,userId:12};vm.runInContext(main.slice(eventStart,eventEnd),context);assert.equal(forwarded.avatar,login.avatar);assert.equal(forwarded.serverUrl,login.serverUrl);assert.equal(forwarded.userId,12);
+context.updateAccount(forwarded);assert.ok(document.querySelector('#agent-avatar img'),'main login event preserves the avatar');
+context.updateAccount(login);let image=document.querySelector('#agent-avatar img');assert.equal(image.src,'https://cis.example/ib/uploads/avatar.png');assert.equal(image.referrerPolicy,'no-referrer');
+image.onerror();assert.equal(document.querySelector('#agent-avatar').textContent,'AD');
+context.updateAccount({...login,avatar:'https://cdn.example/photo.png'});image=document.querySelector('#agent-avatar img');assert.equal(image.src,'https://cdn.example/photo.png');
+context.updateAccount({...login,username:'other',avatar:'/new.png'});const current=document.querySelector('#agent-avatar img');image.onerror();assert.equal(document.querySelector('#agent-avatar img'),current,'old failure cannot replace new account image');
+for(const avatar of ['javascript:alert(1)','file:///etc/passwd','https://user:password@example.com/img','data:text/html,x']){context.updateAccount({...login,avatar});assert.equal(document.querySelector('#agent-avatar img'),null);}
+context.updateAccount({...login,nickname:'用户别名'});assert.equal(document.querySelector('#agent-display-name').textContent,'用户别名');assert.equal(document.querySelector('#agent-username').textContent,'admin');assert.equal(document.querySelector('#agent-username').hidden,false);
+context.updateAccount({...login,nickname:'   '});assert.equal(document.querySelector('#agent-display-name').textContent,'admin');assert.equal(document.querySelector('#agent-username').hidden,true);
+context.updateAccount({...login,avatar:''});assert.equal(document.querySelector('#agent-avatar').textContent,'AD');context.updateAccount({loggedIn:false,avatar:login.avatar});assert.equal(document.querySelector('#agent-avatar').textContent,'灵');dom.window.close();console.log('PASS account avatars: CIS relative paths, absolute URLs, fallback, account switches, logout and unsafe schemes');

@@ -1,0 +1,1052 @@
+{
+  "evaluationDateBeijing": "2026-11-30",
+  "objective": "Optimize truly KV-cold 1M prefill while preserving four GPUs, current FP8 checkpoint, 1M, prefix cache and decode CUDA Graph.",
+  "applied": false,
+  "restored": true,
+  "baseline": {
+    "cold": {
+      "phase": "cold",
+      "startedUnix": 1796022414.149378,
+      "seconds": 234.997,
+      "ttft": 233.887,
+      "decodeTokensPerSecond": 114.4,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 1035232
+        }
+      },
+      "metricDelta": {
+        "vllm:request_queue_time_seconds_sum": 2.6160036213696003e-05,
+        "vllm:request_prefill_time_seconds_count": 1.0,
+        "vllm:request_prefill_time_seconds_sum": 230.95299176394474
+      },
+      "passed": true
+    },
+    "warm": {
+      "phase": "warm",
+      "startedUnix": 1796022666.1236567,
+      "seconds": 4.162,
+      "ttft": 3.052,
+      "decodeTokensPerSecond": 114.445,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0
+        }
+      },
+      "metricDelta": {
+        "vllm:request_queue_time_seconds_sum": 2.5475979782640934e-05,
+        "vllm:request_prefill_time_seconds_count": 1.0,
+        "vllm:request_prefill_time_seconds_sum": 0.3272246260312386
+      },
+      "passed": true
+    },
+    "decode": {
+      "short": 150.468,
+      "32k": 149.697,
+      "128k": 146.189
+    }
+  },
+  "baselineRecheck": {
+    "cold": {
+      "phase": "cold",
+      "startedUnix": 1796023603.1883945,
+      "seconds": 236.586,
+      "ttft": 235.502,
+      "decodeTokensPerSecond": 117.097,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 1035232
+        }
+      },
+      "metricDelta": {
+        "vllm:request_queue_time_seconds_sum": 4.265300231054425e-05,
+        "vllm:request_prefill_time_seconds_count": 1.0,
+        "vllm:request_prefill_time_seconds_sum": 232.483146012004
+      },
+      "passed": true
+    },
+    "warm": {
+      "phase": "warm",
+      "startedUnix": 1796023840.1823401,
+      "seconds": 4.261,
+      "ttft": 3.168,
+      "decodeTokensPerSecond": 116.157,
+      "usage": {
+        "prompt_tokens": 1035396,
+        "total_tokens": 1035524,
+        "completion_tokens": 128,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0
+        }
+      },
+      "metricDelta": {
+        "vllm:request_queue_time_seconds_sum": 1.5529978554695845e-05,
+        "vllm:request_prefill_time_seconds_count": 1.0,
+        "vllm:request_prefill_time_seconds_sum": 0.31638326100073755
+      },
+      "passed": true
+    },
+    "decode": {
+      "short": 150.959,
+      "32k": 149.896,
+      "128k": 147.038
+    },
+    "note": "Fresh restored baseline; all phase2 decode benchmarks follow cold+warm 1M prefill, matching measurement order."
+  },
+  "candidates": [
+    {
+      "label": "batch4096",
+      "batchTokens": 4096,
+      "kvPoolTokens": 1445993,
+      "decode": {
+        "short": 132.309,
+        "32k": 132.044,
+        "128k": 128.974
+      },
+      "cold": {
+        "phase": "cold",
+        "startedUnix": 1796022820.2169173,
+        "seconds": 287.177,
+        "ttft": 285.978,
+        "decodeTokensPerSecond": 105.926,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "created_cache_tokens": 1035232
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 2.3683998733758926e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 283.0973142060102
+        },
+        "passed": true
+      },
+      "warm": {
+        "phase": "warm",
+        "startedUnix": 1796023107.8275204,
+        "seconds": 4.51,
+        "ttft": 3.32,
+        "decodeTokensPerSecond": 106.722,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 1035232,
+            "created_cache_tokens": 0
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 2.8196023777127266e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 0.30780986696481705
+        },
+        "passed": true
+      },
+      "audit": {
+        "readyUtc": "2026-11-30T07:13:23Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          },
+          "1": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          },
+          "2": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          },
+          "3": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          }
+        }
+      },
+      "speedup": 0.817849624796313,
+      "passed": false,
+      "eligible": false
+    },
+    {
+      "label": "batch8192",
+      "batchTokens": 8192,
+      "kvPoolTokens": 1373883,
+      "decode": {
+        "short": 132.188,
+        "32k": 131.778,
+        "128k": 129.302
+      },
+      "cold": {
+        "phase": "cold",
+        "startedUnix": 1796023242.8865304,
+        "seconds": 224.89,
+        "ttft": 223.686,
+        "decodeTokensPerSecond": 105.485,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "created_cache_tokens": 1035232
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 2.7958012651652098e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 220.2127866849769
+        },
+        "passed": true
+      },
+      "warm": {
+        "phase": "warm",
+        "startedUnix": 1796023468.186004,
+        "seconds": 5.08,
+        "ttft": 3.856,
+        "decodeTokensPerSecond": 103.818,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 1035232,
+            "created_cache_tokens": 0
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 2.621201565489173e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 0.3069028740283102
+        },
+        "passed": true
+      },
+      "audit": {
+        "readyUtc": "2026-11-30T07:20:25Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          },
+          "1": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          },
+          "2": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          },
+          "3": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          }
+        }
+      },
+      "speedup": 1.0456041057553893,
+      "passed": false,
+      "eligible": false
+    },
+    {
+      "label": "batch1024",
+      "batchTokens": 1024,
+      "compilationMode": 0,
+      "phase2": true,
+      "kvPoolTokens": 1500754,
+      "cold": {
+        "phase": "cold",
+        "startedUnix": 1796024029.7240512,
+        "seconds": 316.09,
+        "ttft": 314.881,
+        "decodeTokensPerSecond": 105.043,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "created_cache_tokens": 1035232
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 1.763401087373495e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 311.99137036898173
+        },
+        "passed": true
+      },
+      "warm": {
+        "phase": "warm",
+        "startedUnix": 1796024346.2399647,
+        "seconds": 4.958,
+        "ttft": 3.735,
+        "decodeTokensPerSecond": 103.835,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 1035232,
+            "created_cache_tokens": 0
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 3.824202576652169e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 0.3018579799681902
+        },
+        "passed": true
+      },
+      "decode": {
+        "short": 132.455,
+        "32k": 131.996,
+        "128k": 129.164
+      },
+      "audit": {
+        "readyUtc": "2026-11-30T07:32:57Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          },
+          "1": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          },
+          "2": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          },
+          "3": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          }
+        }
+      },
+      "speedup": 0.7479079398248863,
+      "passed": false,
+      "eligible": false
+    },
+    {
+      "label": "compiled2048",
+      "batchTokens": 2048,
+      "compilationMode": 3,
+      "phase2": true,
+      "kvPoolTokens": 1475271,
+      "cold": {
+        "phase": "cold",
+        "startedUnix": 1796024582.4901338,
+        "seconds": 235.666,
+        "ttft": 234.502,
+        "decodeTokensPerSecond": 109.163,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "created_cache_tokens": 1035232
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 2.6591995265334845e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 231.57323783199536
+        },
+        "passed": true
+      },
+      "warm": {
+        "phase": "warm",
+        "startedUnix": 1796024818.5930896,
+        "seconds": 4.319,
+        "ttft": 3.178,
+        "decodeTokensPerSecond": 111.354,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 1035232,
+            "created_cache_tokens": 0
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 4.596501821652055e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 0.2678320109844208
+        },
+        "passed": true
+      },
+      "decode": {
+        "short": 140.698,
+        "32k": 139.63,
+        "128k": 136.311
+      },
+      "audit": {
+        "readyUtc": "2026-11-30T07:42:44Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          },
+          "1": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          },
+          "2": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          },
+          "3": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          }
+        }
+      },
+      "speedup": 1.0042643559543203,
+      "passed": false,
+      "eligible": false
+    },
+    {
+      "label": "tp2pp2",
+      "batchTokens": 2048,
+      "tensorParallel": 2,
+      "pipelineParallel": 2,
+      "physicalGpus": 4,
+      "compilationMode": 0,
+      "baselineLabel": "baseline-recheck",
+      "kvPoolTokens": 2892366,
+      "cold": {
+        "phase": "cold",
+        "startedUnix": 1796025189.7058403,
+        "seconds": 245.843,
+        "ttft": 244.616,
+        "decodeTokensPerSecond": 103.506,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "created_cache_tokens": 1034480
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 3.7634046748280525e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 241.77772578399163
+        },
+        "passed": true
+      },
+      "warm": {
+        "phase": "warm",
+        "startedUnix": 1796025435.9186602,
+        "seconds": 5.14,
+        "ttft": 3.918,
+        "decodeTokensPerSecond": 103.987,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 1034480,
+            "created_cache_tokens": 0
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 2.599699655547738e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 1.112068268994335
+        },
+        "passed": true
+      },
+      "decode": {
+        "short": 131.019,
+        "32k": 130.136,
+        "128k": 127.573
+      },
+      "audit": {
+        "readyUtc": "2026-11-30T07:52:50Z",
+        "startupAllocatorRetryWarnings": 0,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 144,
+            "peakUsedMiB": 30948,
+            "minimumFreeMiB": 1162
+          },
+          "1": {
+            "samples": 144,
+            "peakUsedMiB": 30948,
+            "minimumFreeMiB": 1162
+          },
+          "2": {
+            "samples": 144,
+            "peakUsedMiB": 30976,
+            "minimumFreeMiB": 1134
+          },
+          "3": {
+            "samples": 144,
+            "peakUsedMiB": 30976,
+            "minimumFreeMiB": 1134
+          }
+        }
+      },
+      "speedup": 0.9627416031657782,
+      "passed": false,
+      "eligible": false
+    },
+    {
+      "label": "tp2pp2-b4096",
+      "batchTokens": 4096,
+      "tensorParallel": 2,
+      "pipelineParallel": 2,
+      "physicalGpus": 4,
+      "compilationMode": 0,
+      "baselineLabel": "baseline-recheck",
+      "kvPoolTokens": 2805073,
+      "cold": {
+        "phase": "cold",
+        "startedUnix": 1796025883.420664,
+        "seconds": 236.895,
+        "ttft": 235.67,
+        "decodeTokensPerSecond": 103.649,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "created_cache_tokens": 1034480
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 2.6038032956421375e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 232.85119073698297
+        },
+        "passed": true
+      },
+      "warm": {
+        "phase": "warm",
+        "startedUnix": 1796026120.7079244,
+        "seconds": 5.075,
+        "ttft": 3.839,
+        "decodeTokensPerSecond": 102.732,
+        "usage": {
+          "prompt_tokens": 1035396,
+          "total_tokens": 1035524,
+          "completion_tokens": 128,
+          "prompt_tokens_details": {
+            "cached_tokens": 1034480,
+            "created_cache_tokens": 0
+          }
+        },
+        "metricDelta": {
+          "vllm:request_queue_time_seconds_sum": 1.6202975530177355e-05,
+          "vllm:request_prefill_time_seconds_count": 1.0,
+          "vllm:request_prefill_time_seconds_sum": 1.0480803590035066
+        },
+        "passed": true
+      },
+      "decode": {
+        "short": 131.255,
+        "32k": 130.291,
+        "128k": 127.374
+      },
+      "audit": {
+        "readyUtc": "2026-11-30T08:04:30Z",
+        "startupAllocatorRetryWarnings": 0,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 134,
+            "peakUsedMiB": 31006,
+            "minimumFreeMiB": 1104
+          },
+          "1": {
+            "samples": 134,
+            "peakUsedMiB": 31006,
+            "minimumFreeMiB": 1104
+          },
+          "2": {
+            "samples": 134,
+            "peakUsedMiB": 31062,
+            "minimumFreeMiB": 1048
+          },
+          "3": {
+            "samples": 134,
+            "peakUsedMiB": 31062,
+            "minimumFreeMiB": 1048
+          }
+        }
+      },
+      "speedup": 0.9992871387957738,
+      "passed": false,
+      "eligible": false
+    }
+  ],
+  "comparison": [
+    {
+      "label": "batch4096",
+      "coldTTFT": 285.978,
+      "baselineTTFT": 233.887,
+      "latencyReductionPercent": -22.27,
+      "serverPrefillSeconds": 283.0973142060102,
+      "decode": {
+        "short": 132.309,
+        "32k": 132.044,
+        "128k": 128.974
+      },
+      "baselineDecode": {
+        "short": 150.468,
+        "32k": 149.697,
+        "128k": 146.189
+      },
+      "near1mWarmDecode": 106.722,
+      "kvPoolTokens": 1445993,
+      "eligible": false,
+      "runtimeAudit": {
+        "readyUtc": "2026-11-30T07:13:23Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          },
+          "1": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          },
+          "2": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          },
+          "3": {
+            "samples": 155,
+            "peakUsedMiB": 30952,
+            "minimumFreeMiB": 1158
+          }
+        }
+      },
+      "decodeMeasurementOrder": "before cold 1M screening"
+    },
+    {
+      "label": "batch8192",
+      "coldTTFT": 223.686,
+      "baselineTTFT": 233.887,
+      "latencyReductionPercent": 4.36,
+      "serverPrefillSeconds": 220.2127866849769,
+      "decode": {
+        "short": 132.188,
+        "32k": 131.778,
+        "128k": 129.302
+      },
+      "baselineDecode": {
+        "short": 150.468,
+        "32k": 149.697,
+        "128k": 146.189
+      },
+      "near1mWarmDecode": 103.818,
+      "kvPoolTokens": 1373883,
+      "eligible": false,
+      "runtimeAudit": {
+        "readyUtc": "2026-11-30T07:20:25Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          },
+          "1": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          },
+          "2": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          },
+          "3": {
+            "samples": 124,
+            "peakUsedMiB": 31086,
+            "minimumFreeMiB": 1024
+          }
+        }
+      },
+      "decodeMeasurementOrder": "before cold 1M screening"
+    },
+    {
+      "label": "batch1024",
+      "coldTTFT": 314.881,
+      "baselineTTFT": 235.502,
+      "latencyReductionPercent": -33.71,
+      "serverPrefillSeconds": 311.99137036898173,
+      "decode": {
+        "short": 132.455,
+        "32k": 131.996,
+        "128k": 129.164
+      },
+      "baselineDecode": {
+        "short": 150.959,
+        "32k": 149.896,
+        "128k": 147.038
+      },
+      "near1mWarmDecode": 103.835,
+      "kvPoolTokens": 1500754,
+      "eligible": false,
+      "runtimeAudit": {
+        "readyUtc": "2026-11-30T07:32:57Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          },
+          "1": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          },
+          "2": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          },
+          "3": {
+            "samples": 212,
+            "peakUsedMiB": 30848,
+            "minimumFreeMiB": 1262
+          }
+        }
+      },
+      "decodeMeasurementOrder": "after cold+warm 1M"
+    },
+    {
+      "label": "compiled2048",
+      "coldTTFT": 234.502,
+      "baselineTTFT": 235.502,
+      "latencyReductionPercent": 0.42,
+      "serverPrefillSeconds": 231.57323783199536,
+      "decode": {
+        "short": 140.698,
+        "32k": 139.63,
+        "128k": 136.311
+      },
+      "baselineDecode": {
+        "short": 150.959,
+        "32k": 149.896,
+        "128k": 147.038
+      },
+      "near1mWarmDecode": 111.354,
+      "kvPoolTokens": 1475271,
+      "eligible": false,
+      "runtimeAudit": {
+        "readyUtc": "2026-11-30T07:42:44Z",
+        "startupAllocatorRetryWarnings": 2340,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          },
+          "1": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          },
+          "2": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          },
+          "3": {
+            "samples": 138,
+            "peakUsedMiB": 30802,
+            "minimumFreeMiB": 1308
+          }
+        }
+      },
+      "decodeMeasurementOrder": "after cold+warm 1M"
+    },
+    {
+      "label": "tp2pp2",
+      "coldTTFT": 244.616,
+      "baselineTTFT": 235.502,
+      "latencyReductionPercent": -3.87,
+      "serverPrefillSeconds": 241.77772578399163,
+      "decode": {
+        "short": 131.019,
+        "32k": 130.136,
+        "128k": 127.573
+      },
+      "baselineDecode": {
+        "short": 150.959,
+        "32k": 149.896,
+        "128k": 147.038
+      },
+      "near1mWarmDecode": 103.987,
+      "kvPoolTokens": 2892366,
+      "eligible": false,
+      "runtimeAudit": {
+        "readyUtc": "2026-11-30T07:52:50Z",
+        "startupAllocatorRetryWarnings": 0,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 144,
+            "peakUsedMiB": 30948,
+            "minimumFreeMiB": 1162
+          },
+          "1": {
+            "samples": 144,
+            "peakUsedMiB": 30948,
+            "minimumFreeMiB": 1162
+          },
+          "2": {
+            "samples": 144,
+            "peakUsedMiB": 30976,
+            "minimumFreeMiB": 1134
+          },
+          "3": {
+            "samples": 144,
+            "peakUsedMiB": 30976,
+            "minimumFreeMiB": 1134
+          }
+        }
+      },
+      "decodeMeasurementOrder": "after cold+warm 1M"
+    },
+    {
+      "label": "tp2pp2-b4096",
+      "coldTTFT": 235.67,
+      "baselineTTFT": 235.502,
+      "latencyReductionPercent": -0.07,
+      "serverPrefillSeconds": 232.85119073698297,
+      "decode": {
+        "short": 131.255,
+        "32k": 130.291,
+        "128k": 127.374
+      },
+      "baselineDecode": {
+        "short": 150.959,
+        "32k": 149.896,
+        "128k": 147.038
+      },
+      "near1mWarmDecode": 102.732,
+      "kvPoolTokens": 2805073,
+      "eligible": false,
+      "runtimeAudit": {
+        "readyUtc": "2026-11-30T08:04:30Z",
+        "startupAllocatorRetryWarnings": 0,
+        "inferenceAllocatorRetryWarnings": 0,
+        "inferenceErrorLines": 0,
+        "restarts": 0,
+        "memory": {
+          "0": {
+            "samples": 134,
+            "peakUsedMiB": 31006,
+            "minimumFreeMiB": 1104
+          },
+          "1": {
+            "samples": 134,
+            "peakUsedMiB": 31006,
+            "minimumFreeMiB": 1104
+          },
+          "2": {
+            "samples": 134,
+            "peakUsedMiB": 31062,
+            "minimumFreeMiB": 1048
+          },
+          "3": {
+            "samples": 134,
+            "peakUsedMiB": 31062,
+            "minimumFreeMiB": 1048
+          }
+        }
+      },
+      "decodeMeasurementOrder": "after cold+warm 1M"
+    }
+  ],
+  "status": {
+    "optimizationApplied": false,
+    "restored": true,
+    "canonicalQwenUnchanged": true,
+    "model": "qwen-coder-next",
+    "pod": "qwen-coder-next-646947c49b-qr8q9",
+    "ready": true,
+    "restarts": 0,
+    "physicalGpus": 4,
+    "tensorParallel": 4,
+    "pipelineParallel": 1,
+    "batchTokens": 2048,
+    "contextTokens": 1048576,
+    "prefixCaching": true,
+    "cudaGraph": {
+      "mode": 0,
+      "cudagraph_mode": "FULL_DECODE_ONLY",
+      "cudagraph_capture_sizes": [
+        1
+      ],
+      "max_cudagraph_capture_size": 1,
+      "cudagraph_num_of_warmups": 1
+    },
+    "kvPoolTokens": 1482862,
+    "basicInferencePassed": true,
+    "testUnitsStopped": true,
+    "gpuSamplerStopped": true,
+    "completedAt": "2026-11-30T16:12:15.846965+08:00"
+  },
+  "finalRuntimeAudit": {
+    "readyUtc": "2026-11-30T08:10:39Z",
+    "startupAllocatorRetryWarnings": 2340,
+    "inferenceAllocatorRetryWarnings": 0,
+    "inferenceErrorLines": 0,
+    "restarts": 0,
+    "memory": {
+      "0": {
+        "samples": 48,
+        "peakUsedMiB": 30754,
+        "minimumFreeMiB": 1356
+      },
+      "1": {
+        "samples": 48,
+        "peakUsedMiB": 30754,
+        "minimumFreeMiB": 1356
+      },
+      "2": {
+        "samples": 48,
+        "peakUsedMiB": 30754,
+        "minimumFreeMiB": 1356
+      },
+      "3": {
+        "samples": 48,
+        "peakUsedMiB": 30754,
+        "minimumFreeMiB": 1356
+      }
+    }
+  },
+  "communicationAudit": {
+    "gpuModel": "RTX 5090",
+    "gpuCount": 4,
+    "memoryMiBPerGpu": 32607,
+    "twoGpuMemoryGiB": 63.685546875,
+    "checkpointTensorBytes": 80362904064,
+    "checkpointTensorGiB": 74.84378671646118,
+    "pcieGeneration": 5,
+    "pcieWidth": 16,
+    "nvlink": false,
+    "p2pReadSupport": false,
+    "allReduceBackend": "PYNCCL",
+    "ncclVersion": "2.30.7",
+    "communicationFailureObserved": false,
+    "communicationTimeFractionMeasured": false,
+    "twoGpuSamePrecisionFeasible": false,
+    "note": "Checkpoint tensor size alone exceeds two-GPU VRAM; no two-GPU deployment attempted. Topology and fallback logs indicate overhead but do not establish its contribution to 1M prefill latency."
+  },
+  "priorStartupAuditCorrection": {
+    "pod": "qwen-coder-next-646947c49b-gbp7h",
+    "readyUtc": "2026-11-30T06:31:01Z",
+    "startupAllocatorOomRetryWarnings": 2340,
+    "inferenceAllocatorOomRetryWarnings": 0,
+    "inferenceErrorLines": 0,
+    "firstRetryUtc": "2026-11-30T06:30:22.894343765Z",
+    "lastRetryUtc": "2026-11-30T06:30:28.769995004Z",
+    "note": "Startup allocator retries recovered before readiness. Prior report matched exception strings and missed these warnings; no inference retry/error lines were observed."
+  },
+  "method": {
+    "promptTokens": 1035396,
+    "temperature": 0,
+    "completionTokens": 128,
+    "coldCacheSaltUniquePerRequest": true,
+    "coldCachedTokensRequired": 0,
+    "thresholdColdLatencyReductionPercent": 10,
+    "decodeFloorRatio": 0.95,
+    "minimumSampledRuntimeFreeMiB": 256,
+    "baselineRepeats": 2,
+    "screeningSamplesPerCandidate": 1,
+    "queueTimeChecked": true,
+    "kernelWarmupNote": "Prefix KV coldness is verified independently of kernel warmup. First two screens decode before the 1M run; subsequent phase controls and decode measurements use matched after-cold+warm order."
+  },
+  "newCisAndKeeperValidationRun": false,
+  "skipReason": "No candidate passed the prefill and decode selection gates; original deployment restored before any persistence. No new application release.",
+  "remoteArtifacts": "/opt/cl/share/cangling/llm-serving/deploy/qwen-prefill-20261130",
+  "cleanup": {
+    "testUnitsStopped": true,
+    "rollbackTimerStopped": true,
+    "gpuSamplerStopped": true,
+    "noNewKeeperProbeCreated": true
+  }
+}

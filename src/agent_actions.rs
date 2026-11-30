@@ -15,9 +15,9 @@ use std::{
 
 pub(crate) fn definitions() -> Vec<Value> {
     [
- ("write_file","创建或覆盖项目内 UTF-8 文件。由系统安全策略决定自动批准或等待用户确认；父目录必须存在。新建文件使用 createOnly=true，同名文件存在时拒绝覆盖；不能与 expectedSha256 同时使用。修改已有文件时应将 read_file 返回的 sha256 传入 expectedSha256；不匹配则拒绝生成修改预览。",json!({"path":{"type":"string"},"content":{"type":"string"},"createOnly":{"type":"boolean"},"expectedSha256":{"type":"string","minLength":64,"maxLength":64}}),json!(["path","content"])),
+ ("write_file","创建或覆盖项目内 UTF-8 文件。由系统安全策略决定自动批准或等待用户确认；执行写入时自动逐级创建缺失的父目录（类似 mkdir -p），生成预览不会创建目录。新建文件使用 createOnly=true，同名文件存在时拒绝覆盖；不能与 expectedSha256 同时使用。修改已有文件时应将 read_file 返回的 sha256 传入 expectedSha256；不匹配则拒绝生成修改预览。",json!({"path":{"type":"string"},"content":{"type":"string"},"createOnly":{"type":"boolean"},"expectedSha256":{"type":"string","minLength":64,"maxLength":64}}),json!(["path","content"])),
  ("apply_patch","同源错误批量替换：先检查所有匹配位置，使用oldText/newText/expectedOccurrences以及expectedSha256，一次替换全部精确匹配；匹配次数必须与expectedOccurrences一致。不确定各处语义一致时使用edits逐组替换。支持行补丁：startLine/endLine（含首尾、最多200行）、newLines（新行数组，空数组删除），必须提供expectedSha256，不可与文本替换混用。多行文本转义困难时优先使用行补丁。精确替换文件，优先使用简单参数：path、oldText、newText、expectedSha256。newText 为空字符串表示删除匹配文本。仅多处修改时使用 edits 数组（1–20组），不能与单组参数混用。各组均匹配同一原始文件，禁止重叠、嵌套或依赖前一组的新文本；邻近修改合并成一组。oldText使用最小唯一片段，不要包含大片未改内容；任何一组失败均不写入，全部成功后只生成一份审批差异并写入一次。由系统安全策略决定自动批准或等待用户确认；应传入 read_file 的 sha256 作为 expectedSha256，拒绝基于旧版本修改。",json!({"path":{"type":"string"},"startLine":{"type":"integer","minimum":1},"endLine":{"type":"integer","minimum":1},"newLines":{"type":"array","maxItems":200,"items":{"type":"string"}},"oldText":{"type":"string"},"newText":{"type":"string"},"expectedOccurrences":{"type":"integer","minimum":1,"maximum":1000},"edits":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"oldText":{"type":"string","minLength":1},"newText":{"type":"string"}},"required":["oldText","newText"],"additionalProperties":false}},"expectedSha256":{"type":"string","minLength":64,"maxLength":64}}),json!(["path"])),
- ("run_tests","运行 Python unittest 测试，优先于手写测试 Shell。directory 默认 tests，pattern 默认 test*.py。生成完整命令供原安全策略审批；测试代码具有当前用户权限，并非沙箱。日志保存为项目根目录的 keeper-test-*.log（每流最多2 MiB），返回结构化摘要。测试结束清理所属进程组；测试通过不等于全部需求已验收。",json!({"directory":{"type":"string","maxLength":200},"pattern":{"type":"string","maxLength":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120}}),json!([])),
+ ("run_tests","运行 Python unittest 测试，优先于手写测试 Shell。通过且无相关变化时复用近期结果，确需重测请提供具体 rerunReason。directory 默认 tests，pattern 默认 test*.py。生成完整命令供原安全策略审批；测试代码具有当前用户权限，并非沙箱。日志保存为项目根目录的 keeper-test-*.log（每流最多2 MiB），返回结构化摘要。测试结束清理所属进程组；测试通过不等于全部需求已验收。",json!({"rerunReason":{"type":"string","minLength":8,"maxLength":500},"directory":{"type":"string","maxLength":200},"pattern":{"type":"string","maxLength":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120}}),json!([])),
  ("run_command","提出本机 shell 命令，默认在当前项目根目录运行。Python unittest 使用 run_tests；不得以 head/tail 截断测试进程输出，查看已保存的日志不受影响。系统按安全模式决定自动批准或等待用户确认完整命令和执行目录。以 Keeper 用户权限执行，不是文件沙箱。timeoutSeconds 默认 60，最多 120。命令结束会清理所属进程组，后台服务不能跨调用保活；测试服务器与请求应在同一命令中完成，并在 finally 中关闭。不猜端口、不使用宽泛 pkill。Bash 默认 pipefail；exitCode=0 仅代表命令成功，不代表测试全部通过，须核查测试数量、失败、跳过和截断情况。",json!({"command":{"type":"string"},"cwd":{"type":"string"},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120}}),json!(["command"])),
 ].into_iter().map(|(name,description,properties,required)|json!({"type":"function","function":{"name":name,"description":description,"parameters":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}})).collect()
 }
@@ -88,6 +88,49 @@ fn no_links(root: &Dir, path: &Path, missing_last: bool) -> Result<(), String> {
         }
     }
     Ok(())
+}
+// Validate every existing component without mutating the project during review.
+fn no_links_to_create(root: &Dir, path: &Path) -> Result<(), String> {
+    let mut current = PathBuf::new();
+    for part in path.components() {
+        current.push(part);
+        match root.symlink_metadata(&current) {
+            Ok(m) if m.file_type().is_symlink() => return Err("不通过符号链接执行操作".into()),
+            Ok(_) => {},
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err("项目路径不存在或不可访问".into()),
+        }
+    }
+    Ok(())
+}
+fn create_parent_chain(mut dir: Dir, path: &Path, cancel: &AtomicBool) -> Result<Dir, String> {
+    for component in path.components() {
+        if component == Component::CurDir {continue;}
+        check(cancel)?;
+        let name = Path::new(component.as_os_str());
+        match dir.symlink_metadata(name) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Err(e) = dir.create_dir(name) {
+                    if e.kind() != std::io::ErrorKind::AlreadyExists {return Err("无法创建父目录".into());}
+                }
+            },
+            Err(_) => return Err("父目录不可访问".into()),
+            Ok(_) => {},
+        }
+        let metadata = dir.symlink_metadata(name).map_err(|_| "父目录不可访问")?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {return Err("父路径必须是普通目录，不能使用符号链接".into());}
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            let mut opts = cap_std::fs::OpenOptions::new();
+            opts.read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW);
+            let file = dir.open_with(name, &opts).map_err(|_| "无法安全打开父目录")?;
+            dir = Dir::from_std_file(file.into_std());
+        }
+        #[cfg(not(unix))]
+        {dir = dir.open_dir(name).map_err(|_| "无法打开父目录")?;}
+    }
+    Ok(dir)
 }
 fn snapshot(
     parent: &Dir,
@@ -167,6 +210,7 @@ enum Action {
         root: Arc<Dir>,
         parent: Dir,
         parent_path: PathBuf,
+        parent_anchor: PathBuf,
         name: PathBuf,
         before: Option<String>,
         after: String,
@@ -223,7 +267,10 @@ fn prepare_with_limit(
         let command=format!(r#"{python} -m unittest discover -s "{directory_arg}" -p "{pattern}" -v"#);
         let mut request=json!({"command":command,"timeoutSeconds":args.get("timeoutSeconds").cloned().unwrap_or(json!(120))});
         request["cwd"]=json!(".");
+        let fingerprint=crate::agent_test_reuse::fingerprint(&root);
         let mut prepared=prepare_with_limit(root,directory,"run_command",&request,cancel,content_limit)?;
+        if let Some(fingerprint)=fingerprint {prepared.review["testFingerprint"]=json!(fingerprint);}
+        if let Some(reason)=args.get("rerunReason"){let reason=reason.as_str().filter(|s|s.trim().chars().count()>=8&&s.len()<=500).ok_or("重测理由须为8–500字符的具体说明")?;prepared.review["rerunReason"]=json!(reason);}
         prepared.review["testRunner"]=json!("unittest");
         prepared.review["testId"]=json!(format!("unittest:{directory_arg}:{pattern}"));
         prepared.review["testLogPrefix"]=json!(format!("keeper-test-{}",uuid::Uuid::new_v4()));
@@ -271,22 +318,33 @@ fn prepare_with_limit(
     }
     let raw = text(args, "path")?;
     let relative = path(raw, false)?;
-    no_links(&root, &relative, true)?;
+    if name == "write_file" {no_links_to_create(&root, &relative)?;} else {no_links(&root, &relative, true)?;}
     let parent_path = relative
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .to_owned();
-    let parent = root
-        .open_dir(&parent_path)
-        .map_err(|_| "父目录必须已存在")?;
+    let mut parent_anchor = parent_path.clone();
+    if name == "write_file" {
+        loop {
+            match root.symlink_metadata(&parent_anchor) {
+                Ok(_) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    parent_anchor.pop();
+                    if parent_anchor.as_os_str().is_empty() {parent_anchor.push(".");}
+                },
+                Err(_) => return Err("父目录不可访问".into()),
+            }
+        }
+    }
+    let parent = root.open_dir(&parent_anchor).map_err(|_| "父目录不可访问")?;
     let filename = PathBuf::from(relative.file_name().ok_or("无效文件名")?);
     let create_only = match args.get("createOnly") {
         None => false,
         Some(value) => value.as_bool().ok_or("createOnly 必须为布尔值")?,
     };
     if create_only && args.get("expectedSha256").is_some() {return Err("只创建文件不能同时指定已有文件版本 expectedSha256".into());}
-    let old = snapshot(&parent, &filename)?;
+    let old = if parent_anchor == parent_path {snapshot(&parent, &filename)?} else {None};
     if create_only && old.is_some() {return Err("只创建模式：同名文件已存在，未生成预览或覆盖；如需修改此文件，请先read_file读取path和sha256，再用write_file(path,content,createOnly=false,expectedSha256=读取的sha256)或apply_patch；不要继续createOnly=true重试。".into());}
     let before = old.as_ref().map(|(s, _)| s.as_str()).unwrap_or("");
     if let Some(value)=args.get("expectedSha256") {
@@ -365,6 +423,7 @@ fn prepare_with_limit(
             root,
             parent,
             parent_path,
+            parent_anchor,
             name: filename,
             before: old.as_ref().map(|(s, _)| hash(s.as_bytes())),
             after,
@@ -455,6 +514,7 @@ impl Prepared {
                 root,
                 parent,
                 parent_path,
+                parent_anchor,
                 name,
                 before,
                 after,
@@ -472,11 +532,17 @@ impl Prepared {
                     }
                 };
                 check(&cancel)?;
+                no_links(&root, &parent_anchor, false)?;
+                if !same_directory(&parent, &root.open_dir(&parent_anchor).map_err(|_| "父目录已变化")?)? {
+                    return Err("父目录已变化，请重新生成差异后确认".into());
+                }
+                no_links_to_create(&root, &parent_path)?;
+                let remaining = if parent_anchor == Path::new(".") {parent_path.clone()} else {
+                    parent_path.strip_prefix(&parent_anchor).map_err(|_| "父目录已变化")?.to_owned()
+                };
+                let parent = create_parent_chain(parent, &remaining, &cancel)?;
                 no_links(&root, &parent_path, false)?;
-                if !same_directory(
-                    &parent,
-                    &root.open_dir(&parent_path).map_err(|_| "父目录已变化")?,
-                )? {
+                if !same_directory(&parent, &root.open_dir(&parent_path).map_err(|_| "父目录已变化")?)? {
                     return Err("父目录已变化，请重新生成差异后确认".into());
                 }
                 let current = snapshot(&parent, &name)?;
@@ -818,6 +884,45 @@ mod tests {
     }
     fn flag() -> Arc<AtomicBool> {
         Arc::new(AtomicBool::new(false))
+    }
+    #[test]
+    fn nested_write_creates_parents_only_when_executed() {
+        let (dir, root) = fixture();
+        for path in ["new/deep/file.txt", "sub/new/deep/file.txt"] {
+            let args = json!({"path":path,"content":"hello"});
+            let p = prepare(root.clone(), dir.to_str().unwrap(), "write_file", &args, &flag()).unwrap();
+            assert!(!dir.join(path).parent().unwrap().exists());
+            p.execute(flag(), |_| {}).unwrap();
+            assert_eq!(std::fs::read_to_string(dir.join(path)).unwrap(), "hello");
+        }
+        let args = json!({"path":"cancel/deep/file.txt","content":"hello"});
+        let p = prepare(root.clone(), dir.to_str().unwrap(), "write_file", &args, &flag()).unwrap();
+        let cancel = flag(); cancel.store(true, Ordering::SeqCst);
+        assert!(p.execute(cancel, |_| {}).is_err());
+        assert!(!dir.join("cancel").exists());
+        drop(root); std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn nested_write_preserves_files_created_during_review() {
+        let (dir, root) = fixture();
+        let args = json!({"path":"new/deep/file.txt","content":"model"});
+        let p = prepare(root.clone(), dir.to_str().unwrap(), "write_file", &args, &flag()).unwrap();
+        std::fs::create_dir_all(dir.join("new/deep")).unwrap();
+        std::fs::write(dir.join("new/deep/file.txt"), "user").unwrap();
+        assert!(p.execute(flag(), |_| {}).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("new/deep/file.txt")).unwrap(), "user");
+        drop(root); std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn nested_write_rejects_symlink_inserted_after_review() {
+        let (dir, root) = fixture();
+        let args = json!({"path":"new/deep/file.txt","content":"model"});
+        let p = prepare(root.clone(), dir.to_str().unwrap(), "write_file", &args, &flag()).unwrap();
+        std::os::unix::fs::symlink(dir.join("sub"), dir.join("new")).unwrap();
+        assert!(p.execute(flag(), |_| {}).is_err());
+        assert!(!dir.join("sub/deep").exists());
+        drop(root); std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn counted_patch_is_atomic_reviewed_and_version_guarded(){

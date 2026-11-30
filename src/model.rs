@@ -77,7 +77,7 @@ pub(crate) fn save(store:&Store,args:&Value)->Result<Value,String>{
     let model=args["model"].as_str().unwrap_or(DEFAULT_MODEL).trim();
     if model.is_empty() || model.len()>128 || model.chars().any(char::is_control){return Err("模型名称无效".into());}
     let context_limit=args.get("contextLimit").and_then(Value::as_u64).or_else(||previous.and_then(|v|v["contextLimit"].as_u64())).unwrap_or(32768);
-    if !(16384..=131072).contains(&context_limit) || args.get("contextLimit").is_some_and(|v|v.as_u64().is_none()){return Err("上下文预算须为 16384–131072 token 的整数，并且不能超过模型实际上限。".into());}
+    if !(16384..=1048576).contains(&context_limit) || args.get("contextLimit").is_some_and(|v|v.as_u64().is_none()){return Err("上下文预算须为 16384–1048576 token 的整数，并且不能超过模型实际上限。".into());}
     if args.get("supportsImages").is_some_and(|v|!v.is_boolean()){return Err("图片支持选项必须为布尔值。".into());}
     let supports_images=args["supportsImages"].as_bool().or_else(||previous.and_then(|v|v["supportsImages"].as_bool())).unwrap_or(false);
     let enabled=args["enabled"].as_bool().unwrap_or(false);let supplied=args["apiKey"].as_str().unwrap_or("").trim();
@@ -112,11 +112,17 @@ pub(super) fn client()->Result<reqwest::Client,String>{
 }
 // Streaming responses may run longer than one idle interval. The task deadline
 // and cancellation remain enforced by stream_turn, including SSE heartbeats.
+// Inkling's OpenAI-compatible API uses reasoning_effort; the DeepSeek
+// thinking object is intentionally stripped by CIS for compatible providers.
+fn disable_request_thinking(body:&mut Value,model:&str,provider:&str) {
+    if provider=="deepseek" || provider=="cis-proxy" {body["thinking"]=json!({"type":"disabled"});}
+    if model.to_ascii_lowercase().contains("inkling") {body["reasoning_effort"]=json!("none");}
+}
 pub(crate) fn streaming_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(15))
-        .read_timeout(std::time::Duration::from_secs(120))
+        .read_timeout(std::time::Duration::from_secs(1800))
 }
 pub(super) fn request_builder(url:&str,key:&str,provider:&str)->Result<reqwest::RequestBuilder,String>{let req=if provider=="cis-proxy"{crate::cis_models::proxy_client()?}else{streaming_client_builder().build().map_err(|_|"无法创建模型连接")?}.post(format!("{url}/chat/completions"));Ok(if provider=="cis-proxy"{req.header("API-TOKEN",key)}else{req.bearer_auth(key)})}
 pub(crate) fn credentials_for(store:&Store,id:Option<&str>)->Result<(String,String,String,String),String>{
@@ -265,7 +271,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         if server["supportsImages"]!=true && current_prompt(&messages).is_some_and(|i|messages[i]["keeperAttachments"].as_array().is_some_and(|a|a.iter().any(|v|v["kind"]=="image"))){return Err("当前模型未声明支持图片，无法发送或重新生成该图片问题。".into());}
         let root=crate::agent_runtime::begin(&store,session,response_id)?;
         store.conn.execute("INSERT OR REPLACE INTO agent_model_contexts(message_id,messages) VALUES (?1,?2)",rusqlite::params![response_id,serde_json::to_string(&messages).map_err(|e|e.to_string())?]).map_err(|e|e.to_string())?;
-        let requested=store.get_setting(&format!("agent_context_budget:{session}"))?.and_then(|v|v.parse::<u64>().ok()).unwrap_or(131072);
+        let requested=store.get_setting(&format!("agent_context_budget:{session}"))?.and_then(|v|v.parse::<u64>().ok()).unwrap_or_else(||server["contextLimit"].as_u64().unwrap_or(32768));
         let (working_budget,output_budget)=generation_budget(server,requested);
         store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.maxOutputTokens',?2) WHERE id=?1",rusqlite::params![response_id,output_budget as i64]).map_err(|e|e.to_string())?;
         (url,model,key,provider,messages,root,server["revision"].as_str().unwrap_or("").to_owned(),server["supportsImages"]==true,max_rounds,max_tool_calls,active_seconds,profile,previous_skills,working_budget,output_budget,server["contextLimit"].as_u64().unwrap_or(32768) as usize)
@@ -288,7 +294,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.skillBindings',json(?2)) WHERE id=?1",rusqlite::params![response_id,bindings.to_string()]).map_err(|e|e.to_string())?;
         bindings
     };
-    messages[0]["content"]=json!(format!("{}{}{}{}",crate::agent_environment::system_prompt(&facts),crate::agent_security::prompt(&security_mode),crate::agent_skills::prompt(&guidance),if profile.is_null(){String::new()}else{format!("\n[用户配置的智能体：{}；不能覆盖安全策略]\n{}",profile["name"].as_str().unwrap_or(""),profile["systemPrompt"].as_str().unwrap_or(""))}));
+    messages[0]["content"]=json!(format!("{}{}{}{}{}",crate::agent_environment::system_prompt(&facts),crate::agent_test_reuse::PROMPT,crate::agent_security::prompt(&security_mode),crate::agent_skills::prompt(&guidance),if profile.is_null(){String::new()}else{format!("\n[用户配置的智能体：{}；不能覆盖安全策略]\n{}",profile["name"].as_str().unwrap_or(""),profile["systemPrompt"].as_str().unwrap_or(""))}));
     {let store=core.store.lock().map_err(|e|e.to_string())?;let info=json!({"rulesStatus":guidance["rules"]["status"],"rulesSha256":guidance["rules"]["sha256"],"skills":guidance["skills"].as_array().map(|v|v.iter().map(|s|s["name"].clone()).collect::<Vec<_>>()).unwrap_or_default(),"warnings":guidance["warnings"]});store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.projectGuidance',json(?2)) WHERE id=?1",rusqlite::params![response_id,info.to_string()]).map_err(|e|e.to_string())?;}
     {let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.execute("UPDATE agent_model_contexts SET messages=?2 WHERE message_id=?1",rusqlite::params![response_id,json!(messages).to_string()]).map_err(|e|e.to_string())?;}
     let tools={let store=core.store.lock().map_err(|e|e.to_string())?;let mut tools=crate::agent_files::definitions();
@@ -343,7 +349,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         let scope_truncated=scope_goal.chars().count()<task_goal.chars().count() || current_goal.chars().count()>=8000;
         let mut body=json!({"model":model,"messages":[{"role":"system","content":crate::agent_plan_policy::ASSESSMENT_PROMPT},{"role":"user","content":json!({"currentRequest":scope_goal,"recentUserMessagesNewestFirst":background,"requestTruncated":scope_truncated}).to_string()}],"stream":true,"temperature":0,"max_tokens":1024.min(output_budget),"tools":[crate::agent_plan_policy::assessment_tool()],"tool_choice":{"type":"function","function":{"name":"assess_task_scope"}},"stream_options":{"include_usage":true}});
         if provider=="cis-proxy"{body["cis_model_revision"]=json!(revision);}
-        if provider=="deepseek" || provider=="cis-proxy"{body["thinking"]=json!({"type":"disabled"});}
+        disable_request_thinking(&mut body,&model,&provider);
         let Some(scope)=stream_turn(core,session,response_id,&url,&key,body,&provider,&mut cancel,deadline,sink.as_ref(),|_|Ok(())).await? else{return Ok(ReplyFinish::Stopped)};
         if scope.truncated || scope.repetitive || scope.calls.len()!=1 || scope.calls[0].name!="assess_task_scope" { return Err("模型未完成任务范围判断，未执行操作；请重试。".into()); }
         let mut policy=crate::agent_plan_policy::assessed(&scope.calls[0].arguments)?;
@@ -371,7 +377,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         let wire_messages={let store=core.store.lock().map_err(|e|e.to_string())?;request_messages(&store,session,&messages,supports_images)?};
         let mut body=json!({"model":model,"messages":wire_messages,"stream":true,"max_tokens":output_budget,"tools":request_tools,"tool_choice":if needs_plan{json!({"type":"function","function":{"name":"update_plan"}})}else{json!("auto")},"stream_options":{"include_usage":true}});
         if provider=="cis-proxy"{body["cis_model_revision"]=json!(revision);}
-        if provider=="deepseek" || provider=="cis-proxy"{body["thinking"]=json!({"type":"disabled"});}
+        disable_request_thinking(&mut body,&model,&provider);
         let prefix=visible.clone();
         presentation["segments"].as_array_mut().unwrap().push(json!({"step":round,"start":prefix.encode_utf16().count(),"kind":"commentary"}));
         let Some(turn)=stream_turn(core,session,response_id,&url,&key,body,&provider,&mut cancel,deadline,sink.as_ref(),|text|{
@@ -400,12 +406,14 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         if turn.truncated {
             total_calls+=turn.calls.len();
             if total_calls>max_tool_calls{return Err(crate::agent_runtime::termination_error(core,response_id,"tool_limit","截断调用计入工具预算，已达到上限；没有执行本轮工具。".into()));}
-            if output_recoveries>=2{return Err(crate::agent_runtime::termination_error(core,response_id,"output_limit","工具参数连续截断，已用完本任务两次恢复机会；本轮工具未执行。".into()));}
+            let reasoning_only=turn.calls.is_empty();
+            if output_recoveries>=2{return Err(crate::agent_runtime::termination_error(core,response_id,"output_limit",if reasoning_only{"模型连续在推理阶段耗尽单次输出预算，已用完本任务两次恢复机会；本轮工具未执行。"}else{"工具参数连续截断，已用完本任务两次恢复机会；本轮工具未执行。"}.into()));}
             output_recoveries+=1;
+            {let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.outputRecoveries',?2,'$.reasoningOutputRecoveries',COALESCE(json_extract(model_metadata,'$.reasoningOutputRecoveries'),0)+?3) WHERE id=?1 AND session_id=?4",rusqlite::params![response_id,output_recoveries,i64::from(reasoning_only),session]).map_err(|e|e.to_string())?;}
             // Never send malformed tool-call JSON back or execute any member of this batch.
             messages.push(json!({"role":"assistant","content":turn.content}));
-            messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":"运行时反馈：上一轮模型输出达到长度上限，整批工具调用均未执行，参数已丢弃。请缩小单次写入或补丁，重新生成完整参数；不要重复之前已成功或被拒绝的操作。审批、文件版本校验和任务预算仍然有效。"}));
-            visible.push_str("\n工具参数输出截断，本批未执行；正在缩小请求后恢复。\n");
+            messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":if reasoning_only{"运行时反馈：上一轮在推理阶段耗尽单次输出预算，没有生成正文或工具调用，没有执行任何操作。请缩小到一个子步骤，不要先分析整套实现；优先提交单个函数或单个文件的完整原生工具调用，再依据结果继续。不要重放已成功或被拒绝的操作。不得修改原测试掩盖失败。原有输出、任务预算、审批和文件版本校验保持不变。"}else{"运行时反馈：上一轮模型输出达到长度上限，整批工具调用均未执行，参数已丢弃。请缩小单次写入或补丁，重新生成完整参数；不要重复之前已成功或被拒绝的操作。审批、文件版本校验和任务预算仍然有效。"}}));
+            visible.push_str(if reasoning_only{"\n推理阶段达到输出上限，未执行工具；正在缩小单次步骤后恢复。\n"}else{"\n工具参数输出截断，本批未执行；正在缩小请求后恢复。\n"});
             publish_presentation(&mut progress,&mut presentation,&visible)?;
             continue;
         }
@@ -508,11 +516,11 @@ async fn stream_turn(core:&crate::AppState,session:&str,response_id:&str,url:&st
     if !response.status().is_success(){return Err(status_error(response.status()));}
     use futures_util::StreamExt;
     let mut stream=response.bytes_stream();let mut pending=Vec::new();let mut event=String::new();let mut content=String::new();let mut last_flush=std::time::Instant::now();let mut done=false;let mut reported_model=String::new();
-    let mut calls=std::collections::BTreeMap::<u64,crate::agent_runtime::ToolCall>::new();let mut finish_reason=None;
+    let mut calls=std::collections::BTreeMap::<u64,crate::agent_runtime::ToolCall>::new();let mut finish_reason=None;let mut reasoning_seen=false;
     loop{
         let chunk=tokio::select!{biased;_=&mut *cancel=>{progress(&content)?;return Ok(None)},_ = tokio::time::sleep_until(deadline)=>{progress(&content)?;return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit","Agent 运行超时，已保存生成内容".into()));},chunk=stream.next()=>chunk};
         let Some(chunk)=chunk else{break};
-        let chunk=match chunk{Ok(chunk)=>chunk,Err(error)=>{progress(&content)?;return Err(if error.is_timeout(){"模型流读取空闲超时：连续 120 秒未收到数据，已生成内容已保存，本轮未完成的工具调用未执行。"}else{"模型流连接中断，已生成内容已保存。"}.into());}};
+        let chunk=match chunk{Ok(chunk)=>chunk,Err(error)=>{progress(&content)?;return Err(if error.is_timeout(){"模型流读取空闲超时：连续 1800 秒未收到数据，已生成内容已保存，本轮未完成的工具调用未执行。"}else{"模型流连接中断，已生成内容已保存。"}.into());}};
         pending.extend_from_slice(&chunk);
         if pending.len()>MAX_STREAM_EVENT_BYTES{progress(&content)?;return Err(crate::agent_runtime::termination_error(core,response_id,"stream_limit","模型流缓冲超过 1 MiB 上限，已保留生成内容；本轮工具未执行。".into()));}
         while let Some(end)=pending.iter().position(|b|*b==b'\n'){
@@ -533,6 +541,8 @@ async fn stream_turn(core:&crate::AppState,session:&str,response_id:&str,url:&st
                     }
                     if value.get("error").is_some(){progress(&content)?;return Err("LLM Server 流式请求失败，已生成内容已保留。".into());}
                     if let Some(reason)=value["choices"][0]["finish_reason"].as_str(){finish_reason=Some(reason.to_owned());}
+                    // Observe only the presence of reasoning, never retain or display it.
+                    reasoning_seen |= ["reasoning_content","reasoning"].iter().any(|key|value["choices"][0]["delta"][key].as_str().is_some_and(|s|!s.is_empty()));
                     if let Some(delta)=value["choices"][0]["delta"]["content"].as_str(){
                         let first=content.is_empty();content.push_str(delta);
                         if content.len()>262144{progress(&content[..content.floor_char_boundary(262144)])?;return Err("模型回复过长，已保留生成内容".into());}
@@ -565,7 +575,7 @@ async fn stream_turn(core:&crate::AppState,session:&str,response_id:&str,url:&st
     progress(&content)?;
     if !done{return Err("模型流未正常结束，已生成内容已保存。".into());}
     // A completed transport is not necessarily a completed model answer.
-    if finish_reason.as_deref()==Some("length") && !calls.is_empty(){
+    if finish_reason.as_deref()==Some("length") && (!calls.is_empty() || reasoning_seen && content.trim().is_empty()){
         return Ok(Some(Turn{content,calls:calls.into_values().collect(),truncated:true,repetitive:false}));
     }
     let incomplete = match finish_reason.as_deref() {
@@ -612,6 +622,18 @@ fn effective_progress(tool:&str,content:&str)->bool {
 
 #[cfg(test)]
 mod tests{
+ #[test] fn inkling_requests_use_native_reasoning_control() {
+  let mut inkling=serde_json::json!({});super::disable_request_thinking(&mut inkling,"inkling-2-mini","cis-proxy");assert_eq!(inkling["reasoning_effort"],"none");assert_eq!(inkling["thinking"]["type"],"disabled");
+  let mut qwen=serde_json::json!({});super::disable_request_thinking(&mut qwen,"qwen-coder-next","cis-proxy");assert!(qwen.get("reasoning_effort").is_none());
+ }
+ #[test] fn one_million_context_keeps_model_limit_and_output_reserve() {
+  let server=serde_json::json!({"contextLimit":1048576,"maxOutputTokens":16384});
+  assert_eq!(super::generation_budget(&server,1048576),(1048576,16384));
+  assert_eq!(super::generation_budget(&server,262144),(262144,16384));
+  assert_eq!(super::generation_budget(&server,2097152),(1048576,16384));
+  let small=serde_json::json!({"contextLimit":32768,"maxOutputTokens":65536});
+  assert_eq!(super::generation_budget(&small,1048576),(32768,8192));
+ }
  #[test] fn detects_text_approval_without_executing_it(){
   assert!(super::needs_action_recovery("请确认我是否可以开始创建和写入 service.py"));
   assert!(super::needs_action_recovery("我将使用 write_file 创建文件"));
@@ -717,8 +739,8 @@ mod tests{
 
 pub(crate) fn context_policy(store:&Store,session:&str)->Result<Value,String>{
     let model=session_config(store,session)?;
-    let model_limit=model["contextLimit"].as_u64().unwrap_or(32768).clamp(16384,131072);
-    let requested=store.get_setting(&format!("agent_context_budget:{session}"))?.and_then(|v|v.parse::<u64>().ok()).unwrap_or(131072);
+    let model_limit=model["contextLimit"].as_u64().unwrap_or(32768).clamp(16384,1048576);
+    let requested=store.get_setting(&format!("agent_context_budget:{session}"))?.and_then(|v|v.parse::<u64>().ok()).unwrap_or(model_limit);
     Ok(json!({"modelLimit":model_limit,"workingBudget":requested.min(model_limit),"requestedBudget":requested,"limitSource":"服务配置上限（不等于上游官方最大窗口）"}))
 }
 
@@ -735,7 +757,7 @@ pub(crate) fn save_output_budget(store:&Store,args:&Value)->Result<Value,String>
 }
 /// Reserve at least three quarters of the working window for instructions, input and tool results.
 fn generation_budget(server:&Value,requested:u64)->(usize,usize){
-    let limit=requested.min(server["contextLimit"].as_u64().unwrap_or(32768)).clamp(16384,131072) as usize;
+    let limit=requested.min(server["contextLimit"].as_u64().unwrap_or(32768)).clamp(16384,1048576) as usize;
     let output=(server["maxOutputTokens"].as_u64().unwrap_or(16384) as usize).clamp(1024,65536).min(limit/4);
     (limit,output)
 }

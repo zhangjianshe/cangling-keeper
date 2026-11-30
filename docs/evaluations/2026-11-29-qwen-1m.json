@@ -1,0 +1,662 @@
+{
+  "long-cache": [
+    {
+      "phase": "cold",
+      "seconds": 240.717,
+      "expected_input": 1039990,
+      "usage": {
+        "prompt_tokens": 1039990,
+        "total_tokens": 1040017,
+        "completion_tokens": 27,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 1039584,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop",
+      "answer": "CEDAR-48271,MAPLE-73916,OLIVE-20583",
+      "passed": true
+    },
+    {
+      "phase": "repeat",
+      "seconds": 6.531,
+      "expected_input": 1039990,
+      "usage": {
+        "prompt_tokens": 1039990,
+        "total_tokens": 1040017,
+        "completion_tokens": 27,
+        "prompt_tokens_details": {
+          "cached_tokens": 1039584,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop",
+      "answer": "CEDAR-48271,MAPLE-73916,OLIVE-20583",
+      "passed": true
+    },
+    {
+      "phase": "continuation",
+      "seconds": 6.414,
+      "expected_input": 1040041,
+      "usage": {
+        "prompt_tokens": 1040041,
+        "total_tokens": 1040068,
+        "completion_tokens": 27,
+        "prompt_tokens_details": {
+          "cached_tokens": 1039584,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop",
+      "answer": "CEDAR-48271,MAPLE-73916,OLIVE-20583",
+      "passed": true
+    }
+  ],
+  "tools0": [
+    {
+      "phase": "tool",
+      "code": "ALPHA",
+      "seconds": 16.205,
+      "usage": {
+        "prompt_tokens": 129116,
+        "total_tokens": 129139,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 128928,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "ALPHA",
+      "seconds": 2.112,
+      "usage": {
+        "prompt_tokens": 129166,
+        "total_tokens": 129179,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "tool",
+      "code": "BETA",
+      "seconds": 3.564,
+      "usage": {
+        "prompt_tokens": 129195,
+        "total_tokens": 129218,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "BETA",
+      "seconds": 2.285,
+      "usage": {
+        "prompt_tokens": 129245,
+        "total_tokens": 129259,
+        "completion_tokens": 14,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "tool",
+      "code": "GAMMA",
+      "seconds": 3.67,
+      "usage": {
+        "prompt_tokens": 129275,
+        "total_tokens": 129299,
+        "completion_tokens": 24,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "GAMMA",
+      "seconds": 2.283,
+      "usage": {
+        "prompt_tokens": 129327,
+        "total_tokens": 129341,
+        "completion_tokens": 14,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "changed_tool_result",
+      "seconds": 2.267,
+      "usage": {
+        "prompt_tokens": 129327,
+        "total_tokens": 129341,
+        "completion_tokens": 14,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "The numeric value for code GAMMA is 777.",
+      "passed": true
+    }
+  ],
+  "tools1": [
+    {
+      "phase": "tool",
+      "code": "ALPHA",
+      "seconds": 16.456,
+      "usage": {
+        "prompt_tokens": 129116,
+        "total_tokens": 129139,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 128928,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "ALPHA",
+      "seconds": 2.136,
+      "usage": {
+        "prompt_tokens": 129166,
+        "total_tokens": 129179,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "tool",
+      "code": "BETA",
+      "seconds": 3.491,
+      "usage": {
+        "prompt_tokens": 129195,
+        "total_tokens": 129218,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "BETA",
+      "seconds": 2.248,
+      "usage": {
+        "prompt_tokens": 129245,
+        "total_tokens": 129259,
+        "completion_tokens": 14,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "tool",
+      "code": "GAMMA",
+      "seconds": 3.712,
+      "usage": {
+        "prompt_tokens": 129275,
+        "total_tokens": 129299,
+        "completion_tokens": 24,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "GAMMA",
+      "seconds": 2.315,
+      "usage": {
+        "prompt_tokens": 129327,
+        "total_tokens": 129341,
+        "completion_tokens": 14,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "changed_tool_result",
+      "seconds": 2.273,
+      "usage": {
+        "prompt_tokens": 129327,
+        "total_tokens": 129341,
+        "completion_tokens": 14,
+        "prompt_tokens_details": {
+          "cached_tokens": 128928,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "The numeric value for code GAMMA is 777.",
+      "passed": true
+    }
+  ],
+  "cisStream": {
+    "passed": true,
+    "seconds": 10.59,
+    "first_data_seconds": 7.21,
+    "heartbeat_lines": 1,
+    "done": true,
+    "finish_reason": "stop",
+    "usage": {
+      "prompt_tokens": 1039990,
+      "total_tokens": 1040017,
+      "completion_tokens": 27,
+      "prompt_tokens_details": {
+        "cached_tokens": 1039584,
+        "created_cache_tokens": 0
+      }
+    },
+    "answer": "CEDAR-48271,MAPLE-73916,OLIVE-20583"
+  },
+  "keeperTrials": [
+    {
+      "case": "tool_failure",
+      "trial": 1,
+      "model": "qwen-coder-next",
+      "sessionId": "fac91ee7-b8a1-4984-9743-9c17337375cd",
+      "seconds": 244.3,
+      "taskStatus": "complete",
+      "reason": "complete",
+      "rounds": 12,
+      "toolCalls": 10,
+      "failedTools": 1,
+      "pathExercised": true,
+      "independentCheckPassed": true,
+      "inputsPreserved": true,
+      "passed": true,
+      "toolCounts": {
+        "apply_patch": 1,
+        "read_file": 1,
+        "read_files": 1,
+        "run_tests": 1,
+        "update_plan": 6
+      },
+      "planUpdates": 6,
+      "purePlanRounds": 6,
+      "testRunsPassed": 1,
+      "planStepCounts": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "unchangedPlans": 0,
+      "loopStopReason": null,
+      "summaryRequests": 0,
+      "cachedSummaries": 0,
+      "summaryReasoningRetries": 0,
+      "summaryFallbacks": 0,
+      "readStallRecoveries": 0,
+      "reasoningOutputRecoveries": 0,
+      "context": {
+        "compressionThreshold": 824115,
+        "estimateMethod": "启发式估算：ASCII 每字符0.5、非ASCII每字符1.5，加消息封装余量；不是精确分词。图片每张预留16384 token；实际用量以服务返回为准。",
+        "estimatedTokens": 27481,
+        "imageTokenEstimateEach": 16384,
+        "imageTokensReserved": 0,
+        "limit": 1048576,
+        "modelLimit": 1048576,
+        "outputReserved": 16384,
+        "safetyReserved": 2048,
+        "status": "ready",
+        "summaryDeferredSmallPrefix": false,
+        "toolOutputShortened": false,
+        "workingBudget": 1048576
+      },
+      "usage": {
+        "cachedTokens": 33184,
+        "completionTokens": 1643,
+        "promptTokens": 139059
+      },
+      "checkOutput": "",
+      "taskBudget": {
+        "activeSeconds": 1800,
+        "maxRounds": 128,
+        "maxToolCalls": 128
+      },
+      "maxOutputTokens": 16384,
+      "modelId": "cis-model:cis:db8b9ffc34888f2abbba3026a60783af8d0a031a3bed1aaf19bceb7e9218fce6:6bcf811d-da7d-4b1d-bf17-b7d22bc6e290",
+      "modelRevision": "2026-11-29T15:22:15.432476Z",
+      "binarySha256": "40988e9c604993d727f2e491662c5a24f194d7872949988d4a7086cc0107c81a",
+      "promptSha256": "c6bd0af20e13b4947145867eb8038e2066523d2ac3a6ceb78ad08e32eb77e472",
+      "planPhaseContract": null,
+      "strictPassed": true
+    },
+    {
+      "case": "tool_failure",
+      "trial": 2,
+      "model": "qwen-coder-next",
+      "sessionId": "a590e1e3-56bf-4029-a9ba-385720efd6ed",
+      "seconds": 150.37,
+      "taskStatus": "complete",
+      "reason": "complete",
+      "rounds": 10,
+      "toolCalls": 9,
+      "failedTools": 1,
+      "pathExercised": true,
+      "independentCheckPassed": true,
+      "inputsPreserved": true,
+      "passed": true,
+      "toolCounts": {
+        "read_file": 1,
+        "read_files": 1,
+        "run_tests": 1,
+        "update_plan": 5,
+        "write_file": 1
+      },
+      "planUpdates": 5,
+      "purePlanRounds": 5,
+      "testRunsPassed": 1,
+      "planStepCounts": [
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "unchangedPlans": 0,
+      "loopStopReason": null,
+      "summaryRequests": 0,
+      "cachedSummaries": 0,
+      "summaryReasoningRetries": 0,
+      "summaryFallbacks": 0,
+      "readStallRecoveries": 0,
+      "reasoningOutputRecoveries": 0,
+      "context": {
+        "compressionThreshold": 824115,
+        "estimateMethod": "启发式估算：ASCII 每字符0.5、非ASCII每字符1.5，加消息封装余量；不是精确分词。图片每张预留16384 token；实际用量以服务返回为准。",
+        "estimatedTokens": 25112,
+        "imageTokenEstimateEach": 16384,
+        "imageTokensReserved": 0,
+        "limit": 1048576,
+        "modelLimit": 1048576,
+        "outputReserved": 16384,
+        "safetyReserved": 2048,
+        "status": "ready",
+        "summaryDeferredSmallPrefix": false,
+        "toolOutputShortened": false,
+        "workingBudget": 1048576
+      },
+      "usage": {
+        "cachedTokens": 19584,
+        "completionTokens": 968,
+        "promptTokens": 110559
+      },
+      "checkOutput": "",
+      "taskBudget": {
+        "activeSeconds": 1800,
+        "maxRounds": 128,
+        "maxToolCalls": 128
+      },
+      "maxOutputTokens": 16384,
+      "modelId": "cis-model:cis:db8b9ffc34888f2abbba3026a60783af8d0a031a3bed1aaf19bceb7e9218fce6:6bcf811d-da7d-4b1d-bf17-b7d22bc6e290",
+      "modelRevision": "2026-11-29T15:22:15.432476Z",
+      "binarySha256": "40988e9c604993d727f2e491662c5a24f194d7872949988d4a7086cc0107c81a",
+      "promptSha256": "c6bd0af20e13b4947145867eb8038e2066523d2ac3a6ceb78ad08e32eb77e472",
+      "planPhaseContract": null,
+      "strictPassed": true
+    }
+  ],
+  "configuration": {
+    "contextLimit": 1048576,
+    "tensorParallel": 4,
+    "kvCacheDtype": "fp8_e4m3",
+    "ropeType": "yarn",
+    "ropeFactor": 4,
+    "originalMaxPositionEmbeddings": 262144,
+    "gpuMemoryUtilization": 0.92,
+    "maxNumSeqs": 1,
+    "maxNumBatchedTokens": 2048,
+    "enforceEager": true,
+    "prefixCaching": true,
+    "kvCachePoolTokens": 1567442
+  },
+  "full-tools": [
+    {
+      "phase": "tool",
+      "code": "ALPHA",
+      "seconds": 237.397,
+      "usage": {
+        "prompt_tokens": 1035316,
+        "total_tokens": 1035339,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "created_cache_tokens": 1035232,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "ALPHA",
+      "seconds": 4.511,
+      "usage": {
+        "prompt_tokens": 1035366,
+        "total_tokens": 1035378,
+        "completion_tokens": 12,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "tool",
+      "code": "BETA",
+      "seconds": 5.81,
+      "usage": {
+        "prompt_tokens": 1035394,
+        "total_tokens": 1035417,
+        "completion_tokens": 23,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "BETA",
+      "seconds": 4.646,
+      "usage": {
+        "prompt_tokens": 1035444,
+        "total_tokens": 1035457,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "tool",
+      "code": "GAMMA",
+      "seconds": 5.932,
+      "usage": {
+        "prompt_tokens": 1035473,
+        "total_tokens": 1035497,
+        "completion_tokens": 24,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "tool_calls"
+    },
+    {
+      "phase": "answer",
+      "code": "GAMMA",
+      "seconds": 4.515,
+      "usage": {
+        "prompt_tokens": 1035525,
+        "total_tokens": 1035538,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "finish_reason": "stop"
+    },
+    {
+      "phase": "changed_tool_result",
+      "seconds": 4.499,
+      "usage": {
+        "prompt_tokens": 1035525,
+        "total_tokens": 1035538,
+        "completion_tokens": 13,
+        "prompt_tokens_details": {
+          "cached_tokens": 1035232,
+          "created_cache_tokens": 0,
+          "multimodal_tokens": null
+        },
+        "completion_tokens_details": null
+      },
+      "answer": "The value for code GAMMA is 777.",
+      "passed": true
+    }
+  ],
+  "vram-peaks": {
+    "0": {
+      "maxUsedMiB": 32102,
+      "minFreeMiB": 8,
+      "samples": 1014
+    },
+    "1": {
+      "maxUsedMiB": 32102,
+      "minFreeMiB": 8,
+      "samples": 1014
+    },
+    "2": {
+      "maxUsedMiB": 32102,
+      "minFreeMiB": 8,
+      "samples": 1014
+    },
+    "3": {
+      "maxUsedMiB": 32102,
+      "minFreeMiB": 8,
+      "samples": 1014
+    }
+  },
+  "vramSteady": {
+    "afterUtc": "2026-11-29T15:14:11",
+    "gpus": {
+      "0": {
+        "maxUsedMiB": 31326,
+        "minFreeMiB": 784,
+        "samples": 591
+      },
+      "1": {
+        "maxUsedMiB": 31326,
+        "minFreeMiB": 784,
+        "samples": 591
+      },
+      "2": {
+        "maxUsedMiB": 31324,
+        "minFreeMiB": 786,
+        "samples": 591
+      },
+      "3": {
+        "maxUsedMiB": 31326,
+        "minFreeMiB": 784,
+        "samples": 591
+      }
+    }
+  },
+  "passed": true,
+  "persistentManifest": "/opt/cl/share/cangling/llm-serving/deploy/models.json",
+  "notes": [
+    "Initial test script used an obsolete tokenizer model name and caused an automatic rollback; corrected retry passed.",
+    "vram-peaks includes the first attempt and rollback startup; vramSteady covers the final candidate after startup.",
+    "Keeper tool-failure trials did not reach context compaction threshold.",
+    "Historical 30B manifest replica count set to zero to preserve its previously requested undeployment."
+  ]
+}

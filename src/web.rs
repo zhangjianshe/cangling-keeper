@@ -701,6 +701,7 @@ async fn dispatch(state: &WebState, command: &str, args: Value) -> Result<Value,
             value(())
         }
         "get_login_status" => {
+            crate::refresh_login_profile(core).await;
             let store = core.store.lock().map_err(|e| e.to_string())?;
             value(read_login_status(&store))
         }
@@ -709,7 +710,7 @@ async fn dispatch(state: &WebState, command: &str, args: Value) -> Result<Value,
             let store=core.store.lock().map_err(|e|e.to_string())?;
             if store.get_setting(sync::SETTING_SERVER_URL)?.as_deref()!=Some(url.as_str()) {
                 crate::agent_account::stop_tasks(core,&store)?;
-                for key in [sync::SETTING_TOKEN,sync::SETTING_USERNAME,sync::SETTING_NICKNAME,sync::SETTING_USER_ID]{store.delete_setting(key)?;}
+                for key in [sync::SETTING_TOKEN,sync::SETTING_USERNAME,sync::SETTING_NICKNAME,sync::SETTING_USER_ID,sync::SETTING_AVATAR,sync::SETTING_AVATAR_CHECKED]{store.delete_setting(key)?;}
             }
             store.set_setting(sync::SETTING_SERVER_URL,&url)?;state.emit("keeper-account-changed",true);value(read_login_status(&store))
         }
@@ -729,6 +730,7 @@ async fn dispatch(state: &WebState, command: &str, args: Value) -> Result<Value,
                 store.set_setting(sync::SETTING_TOKEN, &data.token)?;
                 store.set_setting(sync::SETTING_USERNAME, &data.user_name)?;
                 store.set_setting(sync::SETTING_NICKNAME, &data.nick_name)?;
+                store.delete_setting(sync::SETTING_AVATAR)?;store.delete_setting(sync::SETTING_AVATAR_CHECKED)?;
                 store.set_setting(sync::SETTING_USER_ID, &data.user_id.to_string())?;
             }
             state.emit("keeper-account-changed",true);
@@ -744,6 +746,8 @@ async fn dispatch(state: &WebState, command: &str, args: Value) -> Result<Value,
                 sync::SETTING_TOKEN,
                 sync::SETTING_USERNAME,
                 sync::SETTING_NICKNAME,
+                sync::SETTING_AVATAR,
+                sync::SETTING_AVATAR_CHECKED,
                 sync::SETTING_USER_ID,
             ] {
                 store.delete_setting(key)?;

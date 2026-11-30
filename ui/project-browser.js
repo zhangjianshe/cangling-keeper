@@ -80,10 +80,10 @@
   function validGuidance(version,epoch){return guidanceMode&&version===seq&&epoch===agent.identityEpoch&&guidanceSession===agent.selected;}
   async function loadGuidance(){
    if(saving||creating||!await discard())return;
-   const version=++seq,epoch=agent.identityEpoch;clearPreview();list.replaceChildren();status.textContent='正在读取项目指南…';
+   const version=++seq,epoch=agent.identityEpoch;clearPreview();list.replaceChildren();status.textContent='正在读取技能列表…';
    try{const data=await invoke('agent_project_guidance_by_project',{projectId:project.id});if(!validGuidance(version,epoch))return;
     const row=(label,target,missing=false)=>{const b=node('button','project-browser-entry',label);b.type='button';b.dataset.path=target;b.onclick=async()=>{if(missing){try{await invoke('agent_project_entry_create',{projectId:project.id,parent:'.',name:'AGENTS.md',kind:'file'});missing=false;}catch(e){status.textContent=String(e);return;}}await loadFile(target);};list.append(b);return b;};
-    row('项目指南 · AGENTS.md','AGENTS.md',data.rules?.status==='missing');list.append(node('h3','guidance-list-heading','技能列表'));
+    row('项目规则 · AGENTS.md','AGENTS.md',data.rules?.status==='missing');list.append(node('h3','guidance-list-heading','技能列表'));
     path='.';newFile.disabled=newDirectory.disabled=true;
     for(const skill of data.skills||[])skillTree(list,skill.name,skill.path.slice(0,skill.path.lastIndexOf('/')),0);
     if(!data.skills?.length)list.append(node('p','guidance-list-empty','暂无技能，点击“添加技能”创建。'));
@@ -124,7 +124,7 @@
   async function openGuidance(value){agent.earth?.hide();
    if(saving||creating||!await discard())return;
    await open(value);guidanceMode=true;guidanceSession=agent.selected;up.hidden=true;newFile.hidden=newDirectory.hidden=false;addSkill.hidden=false;
-   title.textContent=value.name+' · 项目指南';location.textContent='项目指南与技能';location.title=value.directory;await loadGuidance();
+   title.textContent=value.name+' · 技能列表';location.textContent='技能列表';location.title=value.directory;await loadGuidance();
   }
   addSkill.onclick=async()=>{
    if(creating||saving||!await discard())return;

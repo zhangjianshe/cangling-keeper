@@ -32,6 +32,12 @@ pub(crate) fn validated_budget(current:&Value,args:&Value)->Result<Value,String>
 }
 #[cfg(test)] mod long_task_budget_tests{
  use super::*;
+ #[test] fn task_snapshot_preserves_start_and_final_timestamps(){
+  let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};
+  store.conn.execute_batch("CREATE TABLE agent_tasks(response_id TEXT,status TEXT,step INTEGER,session_id TEXT,created_at INTEGER,updated_at INTEGER); INSERT INTO agent_tasks VALUES('reply','complete',8,'session',1000,126000);").unwrap();
+  let snapshot=tasks(&store,"session").unwrap();
+  assert_eq!(snapshot[0]["createdAt"],1000);assert_eq!(snapshot[0]["updatedAt"],126000);assert_eq!(snapshot[0]["status"],"complete");
+ }
  #[test] fn partial_update_preserves_other_limits(){let v=validated_budget(&budget(),&json!({"activeSeconds":900})).unwrap();assert_eq!(v["maxRounds"],128);assert_eq!(v["maxToolCalls"],128);assert_eq!(v["activeSeconds"],900);}
  #[test] fn default_budget_is_128_rounds_128_tools_1800_seconds(){assert_eq!(budget(),json!({"maxRounds":128,"maxToolCalls":128,"activeSeconds":1800}));}
  #[test] fn accepts_128_rounds(){let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};store.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").unwrap();store.set_setting("agent_max_rounds:test","128").unwrap();assert_eq!(session_budget(&store,"test").unwrap()["maxRounds"],128);assert_eq!(validated_budget(&budget(),&json!({"maxRounds":128})).unwrap()["maxRounds"],128);}
@@ -105,8 +111,8 @@ pub(crate) fn decide(
     Ok(())
 }
 pub(crate) fn tasks(store: &Store, session: &str) -> Result<Value, String> {
-    let mut stmt=store.conn.prepare("SELECT response_id,status,step,updated_at FROM agent_tasks WHERE session_id=?1 ORDER BY rowid").map_err(|e|e.to_string())?;
-    let rows=stmt.query_map([session],|r|Ok(json!({"responseId":r.get::<_,String>(0)?,"status":r.get::<_,String>(1)?,"step":r.get::<_,i64>(2)?,"updatedAt":r.get::<_,i64>(3)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
+    let mut stmt=store.conn.prepare("SELECT response_id,status,step,updated_at,created_at FROM agent_tasks WHERE session_id=?1 ORDER BY rowid").map_err(|e|e.to_string())?;
+    let rows=stmt.query_map([session],|r|Ok(json!({"responseId":r.get::<_,String>(0)?,"status":r.get::<_,String>(1)?,"step":r.get::<_,i64>(2)?,"updatedAt":r.get::<_,i64>(3)?,"createdAt":r.get::<_,i64>(4)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
     Ok(json!(rows))
 }
 fn event(
@@ -141,7 +147,8 @@ pub(crate) fn phase(
     sink: &dyn EventSink,
 ) -> Result<(), String> {
     let frozen_budget={let store=core.store.lock().map_err(|e|e.to_string())?;let raw:String=store.conn.query_row("SELECT model_metadata FROM agent_messages WHERE id=?1",[response],|r|r.get(0)).map_err(|e|e.to_string())?;serde_json::from_str::<Value>(&raw).ok().and_then(|v|v.get("taskBudget").cloned()).unwrap_or(budget())};
-    let payload = json!({"sessionId":session,"responseId":response,"status":status,"step":step,"budget":frozen_budget,"updatedAt":now()});
+    let created_at: i64 = core.store.lock().map_err(|e|e.to_string())?.conn.query_row("SELECT created_at FROM agent_tasks WHERE response_id=?1",[response],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let payload = json!({"sessionId":session,"responseId":response,"status":status,"step":step,"budget":frozen_budget,"updatedAt":now(),"createdAt":created_at});
     {
         let store = core.store.lock().map_err(|e| e.to_string())?;
         store
@@ -384,6 +391,10 @@ pub(crate) async fn execute(
             }
         };
         if let Some(value)=plan.unchanged(){return finish_result(&core,session,response,&run,call,Ok(value),false,sink.as_ref());}
+        if call.name=="run_tests" {
+            let cached={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_test_reuse::reuse(&store.conn,session,response,&run,&plan.review,parsed.as_ref().unwrap())};
+            if let Some(value)=cached{return finish_result(&core,session,response,&run,call,Ok(value),false,sink.as_ref());}
+        }
         let security_mode={let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.query_row("SELECT security_mode FROM agent_tasks WHERE response_id=?1",[response],|r|r.get::<_,String>(0)).unwrap_or_else(|_|"ask".into())};
         let automatic=crate::agent_security::auto_approve(&security_mode,&call.name);
         for (key,value) in crate::agent_security::audit(&security_mode,&call.name).as_object().unwrap(){plan.review[key]=value.clone();}
@@ -484,6 +495,7 @@ pub(crate) async fn execute(
             sink.as_ref(),
         )?;
     }
+    let test_fingerprint=prepared.as_ref().and_then(|p|p.review.get("testFingerprint")).cloned();
     let worker_flag = flag.clone();
     let worker_core = core.clone();
     let worker_sink = sink.clone();
@@ -493,7 +505,7 @@ pub(crate) async fn execute(
     let tool = call.name.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
         if let Some(plan) = prepared {
-            return plan.execute(worker_flag, |output| {
+            let mut result=plan.execute(worker_flag, |output| {
                 let _ = persist_run(
                     &worker_core,
                     &worker_session,
@@ -504,6 +516,10 @@ pub(crate) async fn execute(
                     worker_sink.as_ref(),
                 );
             });
+            if tool=="run_tests" {if let (Some(before),Ok(value))=(test_fingerprint,&mut result){
+                if crate::agent_test_reuse::fingerprint(&root).as_deref()==before.as_str(){value["testFingerprint"]=before;}
+            }}
+            return result;
         }
         let args = parsed.map_err(|_| "工具参数不是有效 JSON")?;
         crate::agent_files::execute(&root, &tool, &args, worker_flag, |progress| {

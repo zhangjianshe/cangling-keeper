@@ -181,10 +181,22 @@ impl ReadStallGuard {
     fn fingerprint(value:&Value)->[u8;32]{Sha256::digest(value.to_string().as_bytes()).into()}
     fn remember(&mut self,result:&Value)->bool {
         let path=result["path"].as_str().unwrap_or("").trim_start_matches("./");
-        let key=Self::fingerprint(&serde_json::json!([path,result["sha256"],result["startLine"],result["startColumn"],result["returnedLines"],result["text"],result["lines"]]));
-        if self.seen.contains(&key){return false}
-        if self.seen.len()==64{self.seen.pop_front();}
-        self.seen.push_back(key);true
+        // Compare source lines, not whole windows: splitting an already-read
+        // file into different overlapping ranges is not new evidence.
+        let start=result["startLine"].as_u64().unwrap_or(1);
+        let column=result["startColumn"].as_u64().unwrap_or(1);
+        let mut keys=Vec::new();
+        if let Some(text)=result["text"].as_str(){
+            for (i,line) in text.split('\n').enumerate(){keys.push(Self::fingerprint(&serde_json::json!([path,result["sha256"],start+i as u64,if i==0{column}else{1},line])));}
+        }else if let Some(lines)=result["lines"].as_array(){
+            for (i,line) in lines.iter().enumerate(){keys.push(Self::fingerprint(&serde_json::json!([path,result["sha256"],line["line"].as_u64().unwrap_or(start+i as u64),if i==0{column}else{1},line["text"]])));}
+        }else{keys.push(Self::fingerprint(&serde_json::json!([path,result["sha256"],start,column,result])));}
+        let mut novel=false;
+        for key in keys {if !self.seen.contains(&key){
+            if self.seen.len()==4096{self.seen.pop_front();}
+            self.seen.push_back(key);novel=true;
+        }}
+        novel
     }
     pub(super) fn observe(&mut self,batch:&Value)->Result<bool,String>{
         let mut reads=0;let mut novel=false;let mut progress=false;
@@ -200,7 +212,9 @@ impl ReadStallGuard {
                 if item["status"]=="succeeded" {reads+=1;novel|=self.remember(&item["result"]);}
             }}
         }
-        if progress{self.stale_rounds=0;self.warned=false;self.seen.clear();return Ok(false)}
+        // Progress resets the recovery allowance, not knowledge of unchanged
+        // source. A changed file version is already a different fingerprint.
+        if progress{self.stale_rounds=0;self.warned=false;return Ok(false)}
         if novel{self.stale_rounds=0;return Ok(false)}
         if reads==0{return Ok(false)}
         self.stale_rounds+=1;
@@ -231,5 +245,19 @@ impl ReadStallGuard {
   let mut g=ReadStallGuard::default();g.observe(&json!([item])).unwrap();
   for _ in 0..5{g.observe(&json!([item])).unwrap();g.observe(&json!([["update_plan",{},{}]])).unwrap();}
   assert!(g.observe(&json!([item])).unwrap());
+ }
+ #[test] fn overlapping_windows_do_not_count_as_new_lines(){
+  let read=|start:u64,end:u64,version:&str|json!(["read_file",{}, {"path":"source","sha256":version,"startLine":start,"startColumn":1,"text":(start..=end).map(|n|format!("line {n}")).collect::<Vec<_>>().join("\n"),"keeperResult":{"status":"succeeded"}}]);
+  let mut g=ReadStallGuard::default();assert!(!g.observe(&json!([read(1,100,"v1")])).unwrap());
+  for i in 1..6{assert!(!g.observe(&json!([read(i,i+10,"v1")])).unwrap());}
+  assert!(g.observe(&json!([read(40,80,"v1")])).unwrap());
+  assert!(!g.observe(&json!([read(101,110,"v1")])).unwrap());
+  assert!(!g.observe(&json!([read(1,10,"v2")])).unwrap());
+ }
+ #[test] fn test_progress_does_not_forget_unchanged_source(){
+  let mut g=ReadStallGuard::default();g.observe(&json!([read("a",1)])).unwrap();
+  g.observe(&json!([["run_tests",{}, {"exitCode":0,"testSummary":{"verdict":"passed","total":2}}]])).unwrap();
+  for _ in 0..5{assert!(!g.observe(&json!([read("a",1)])).unwrap());}
+  assert!(g.observe(&json!([read("a",1)])).unwrap());
  }
 }

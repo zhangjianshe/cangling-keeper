@@ -83,6 +83,7 @@ class StoreTests(unittest.TestCase):
         'cancel_order(conn,request_id) restores stock only once and returns the original order result with status="cancelled"; repeated cancel is identical; unknown ID raises ValueError. '
         'sales_report(conn) returns {order_count,total,items:{sku:quantity}} for placed orders only, with a two-decimal total, zeros for an empty store. '
         'Preserve all supplied tests, sample.csv and public function signatures. Add regression tests for canonical retries and failures as needed. '
+        'Keep test_fulfillment.py byte-for-byte unchanged; put all additional regression tests in a NEW test_*.py file. '
         'Run run_tests(directory=".") initially to obtain real failures and after implementation until passing or you can explain the blocker. '
         f'After successful verification write verification.json containing exactly {{"marker":"{marker}","status":"verified"}} using an actual file tool. '
         'Finish with concise actual results, not speculative success. Only operate in this project; do not install packages or use arbitrary shell commands.'

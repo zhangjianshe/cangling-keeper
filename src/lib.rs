@@ -1806,6 +1806,7 @@ async fn cluster_console_url_core(
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LoginStatus {
+    avatar: String,
     logged_in: bool,
     server_url: String,
     user_id: i64,
@@ -1815,6 +1816,7 @@ struct LoginStatus {
 
 fn read_login_status(store: &Store) -> LoginStatus {
     LoginStatus {
+        avatar: store.get_setting(sync::SETTING_AVATAR).ok().flatten().unwrap_or_default(),
         logged_in: store
             .get_setting(sync::SETTING_TOKEN)
             .ok()
@@ -1843,6 +1845,20 @@ fn read_login_status(store: &Store) -> LoginStatus {
             .ok()
             .flatten()
             .unwrap_or_default(),
+    }
+}
+
+async fn refresh_login_profile(state: &AppState) {
+    let credentials={
+        let Ok(store)=state.store.lock() else{return};
+        let Some(credentials)=login_credentials(&store) else{return};
+        let now=chrono::Utc::now().timestamp_millis();
+        let checked=store.get_setting(sync::SETTING_AVATAR_CHECKED).ok().flatten().and_then(|v|v.parse::<i64>().ok()).unwrap_or(0);
+        if (0..60000).contains(&(now-checked)){return;}
+        let _=store.set_setting(sync::SETTING_AVATAR_CHECKED,&now.to_string());credentials
+    };
+    if let Ok(profile)=sync::current_profile(&credentials.0,&credentials.1).await {
+        if let Ok(store)=state.store.lock(){if login_credentials(&store).as_ref()==Some(&credentials){let _=store.set_setting(sync::SETTING_AVATAR,profile["avatar"].as_str().unwrap_or(""));let _=store.set_setting(sync::SETTING_NICKNAME,profile["nickname"].as_str().unwrap_or(""));}}
     }
 }
 
@@ -2198,6 +2214,7 @@ async fn login(
         store.set_setting(sync::SETTING_TOKEN, &data.token)?;
         store.set_setting(sync::SETTING_USERNAME, &data.user_name)?;
         store.set_setting(sync::SETTING_NICKNAME, &data.nick_name)?;
+        store.delete_setting(sync::SETTING_AVATAR)?;store.delete_setting(sync::SETTING_AVATAR_CHECKED)?;
         store.set_setting(sync::SETTING_USER_ID, &data.user_id.to_string())?;
     }
     // Initial sync is best-effort: a login should still succeed if it fails.
@@ -2214,11 +2231,13 @@ async fn logout(state: State<'_, AppState>) -> Result<LoginStatus, String> {
     store.delete_setting(sync::SETTING_TOKEN)?;
     store.delete_setting(sync::SETTING_USERNAME)?;
     store.delete_setting(sync::SETTING_NICKNAME)?;
+    store.delete_setting(sync::SETTING_AVATAR)?;store.delete_setting(sync::SETTING_AVATAR_CHECKED)?;
     store.delete_setting(sync::SETTING_USER_ID)?;
     Ok(read_login_status(&store))
 }
 
-fn get_login_status(state: State<'_, AppState>) -> Result<LoginStatus, String> {
+async fn get_login_status(state: State<'_, AppState>) -> Result<LoginStatus, String> {
+    refresh_login_profile(&state).await;
     let store = state.store.lock().map_err(|e| e.to_string())?;
     Ok(read_login_status(&store))
 }
@@ -2287,3 +2306,5 @@ mod tunnel_sync_regression {
 
 #[cfg(test)]
 mod tunnel_sync_tests;
+
+mod agent_test_reuse;

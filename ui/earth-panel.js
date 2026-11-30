@@ -112,6 +112,6 @@
    }
    (main.querySelector('.agent-header-modes')||main.querySelector('.agent-header-tools')).append(group);split.classList.add('earth-mode-legacy');detached.classList.add('earth-mode-legacy');updateModes();
  }
- return {setDisplayMode,followProject,flyTo,open,openWorkbench,hide,restore,showWithConversation,reset:()=>hide(false),isSplit:()=>splitMode&&!!frame,projectId:()=>project?.id};
+ return {setBackground:color=>request('set_background',{color}),setDisplayMode,followProject,flyTo,open,openWorkbench,hide,restore,showWithConversation,reset:()=>hide(false),isSplit:()=>splitMode&&!!frame,projectId:()=>project?.id};
  };
 })();

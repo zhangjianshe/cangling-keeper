@@ -15,7 +15,7 @@ const tiles=window.createKeeperTilesOverlay({call,upload:keeper_tile,report:valu
 function report(value){send('selection',value);}
 function nextFrame(callback){return new Promise((resolve,reject)=>{const timeout=setTimeout(()=>{window.removeEventListener('cangling-earth-frame',run);reject(Error('等待GPU画面超时'));},5000);function run(){clearTimeout(timeout);window.removeEventListener('cangling-earth-frame',run);try{resolve(callback?.());}catch(e){reject(e);}}window.addEventListener('cangling-earth-frame',run);});}
 async function screenshot(){const output=document.createElement('canvas');output.width=innerWidth;output.height=innerHeight;const ctx=output.getContext('2d');await nextFrame(()=>ctx.drawImage(document.querySelector('canvas'),0,0,output.width,output.height));return output.toDataURL('image/png');}
-window.addEventListener('cangling-earth-ready',()=>{setTimeout(()=>{try{call('layers',{boundaries:false,graticule:false});ready=true;send('ready');}catch(error){send('error',String(error));}},0);});
+window.addEventListener('cangling-earth-ready',()=>{setTimeout(()=>{try{call('layers',{boundaries:false,graticule:false});call('set_background',{color:'#181818'});ready=true;send('ready');}catch(error){send('error',String(error));}},0);});
 window.addEventListener('message',async e=>{
  if(e.origin!==bridgeOrigin||e.source!==parent||!e.data?.earth||typeof e.data.id!=='string')return;
  const {id,method,args}=e.data;try{
@@ -35,6 +35,7 @@ window.addEventListener('message',async e=>{
    }finally{applying--;}};
    const next=applyQueue.then(task);applyQueue=next.catch(()=>{});result=await next;
   }
+  else if(method==='set_background'){result=call(method,args);document.documentElement.style.backgroundColor=result.color;document.body.style.backgroundColor=result.color;await nextFrame();}
   else if(['get_view','pick','pause'].includes(method)){if(method==='pause')tiles.pause(args);result=call(method,args);}
   else if(method==='measure'){measuring=!!args;points=[];result=true;}
   else if(method==='screenshot')result=await screenshot();

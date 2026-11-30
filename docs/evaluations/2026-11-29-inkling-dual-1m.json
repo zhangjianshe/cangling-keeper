@@ -1,0 +1,151 @@
+{
+  "runtime": {
+    "context_length": 1048576,
+    "tp_size": 2,
+    "ep_size": 2,
+    "max_running_requests": 1,
+    "max_total_tokens": 1048576,
+    "chunked_prefill_size": 1024,
+    "enable_multimodal": true,
+    "max_mamba_cache_size": 32,
+    "disable_radix_cache": true
+  },
+  "direct_long_context": {
+    "expected_prompt_tokens": 1039966,
+    "seconds": 401.82,
+    "usage": {
+      "prompt_tokens": 1039966,
+      "total_tokens": 1040071,
+      "completion_tokens": 105,
+      "prompt_tokens_details": null,
+      "reasoning_tokens": 84,
+      "completion_tokens_details": {
+        "reasoning_tokens": 84
+      }
+    },
+    "finish_reason": "stop",
+    "answer": "CEDAR-48271, MAPLE-73916, OLIVE-20583",
+    "needle_pass": true
+  },
+  "smoke": {
+    "text": true,
+    "tool_call": true,
+    "tool_followup": true,
+    "vision": true,
+    "stream": "PASS",
+    "auth": "PASS",
+    "seconds": 55.3
+  },
+  "keeper_live": [
+    {
+      "case": "tool_failure",
+      "trial": 1,
+      "model": "inkling-2-mini",
+      "sessionId": "007bedab-f873-490e-9f67-c35051186231",
+      "seconds": 228.75,
+      "taskStatus": "complete",
+      "reason": "complete",
+      "rounds": 8,
+      "toolCalls": 7,
+      "failedTools": 1,
+      "pathExercised": true,
+      "independentCheckPassed": true,
+      "inputsPreserved": true,
+      "passed": true,
+      "toolCounts": {
+        "apply_patch": 1,
+        "read_file": 2,
+        "read_files": 1,
+        "run_tests": 2,
+        "write_file": 1
+      },
+      "planUpdates": 0,
+      "purePlanRounds": 0,
+      "testRunsPassed": 2,
+      "planStepCounts": [],
+      "unchangedPlans": 0,
+      "loopStopReason": null,
+      "summaryRequests": 0,
+      "cachedSummaries": 0,
+      "summaryReasoningRetries": 0,
+      "summaryFallbacks": 0,
+      "readStallRecoveries": 0,
+      "reasoningOutputRecoveries": 0,
+      "context": {
+        "compressionThreshold": 824115,
+        "estimateMethod": "启发式估算：ASCII 每字符0.5、非ASCII每字符1.5，加消息封装余量；不是精确分词。图片每张预留16384 token；实际用量以服务返回为准。",
+        "estimatedTokens": 22262,
+        "imageTokenEstimateEach": 16384,
+        "imageTokensReserved": 0,
+        "limit": 1048576,
+        "modelLimit": 1048576,
+        "outputReserved": 16384,
+        "safetyReserved": 2048,
+        "status": "ready",
+        "summaryDeferredSmallPrefix": false,
+        "toolOutputShortened": false,
+        "workingBudget": 1048576
+      },
+      "usage": {
+        "cachedTokens": 0,
+        "completionTokens": 1776,
+        "promptTokens": 97451
+      },
+      "checkOutput": "",
+      "taskBudget": {
+        "activeSeconds": 1800,
+        "maxRounds": 128,
+        "maxToolCalls": 128
+      },
+      "maxOutputTokens": 16384,
+      "modelId": "cis-model:cis:db8b9ffc34888f2abbba3026a60783af8d0a031a3bed1aaf19bceb7e9218fce6:35fb1c03-0d33-4706-8267-8675270e7cc9",
+      "modelRevision": "2026-11-29T12:37:08.587099Z",
+      "binarySha256": "40988e9c604993d727f2e491662c5a24f194d7872949988d4a7086cc0107c81a",
+      "promptSha256": "c6bd0af20e13b4947145867eb8038e2066523d2ac3a6ceb78ad08e32eb77e472",
+      "planPhaseContract": null,
+      "strictPassed": true
+    }
+  ],
+  "checks": {
+    "rust_passed": 314,
+    "rust_ignored": 1,
+    "cis_passed": 20,
+    "context_http_passed": true,
+    "react_http_passed": true
+  },
+  "qwen": {
+    "native_context_limit": 262144,
+    "deployment_context_limit": 131072,
+    "kv_pool_tokens": 602179,
+    "deployment_changed": false
+  },
+  "cis_long_stream": {
+    "passed": true,
+    "seconds": 507.96,
+    "first_data_seconds": 496.57,
+    "heartbeat_lines": 1,
+    "done": true,
+    "finish_reason": "stop",
+    "usage": {
+      "prompt_tokens": 1039966,
+      "total_tokens": 1040071,
+      "completion_tokens": 105,
+      "prompt_tokens_details": null,
+      "reasoning_tokens": 84,
+      "completion_tokens_details": {
+        "reasoning_tokens": 84
+      }
+    },
+    "answer": "CEDAR-48271, MAPLE-73916, OLIVE-20583"
+  },
+  "final_health": {
+    "inkling_ready": true,
+    "qwen_ready": true,
+    "gateway_replicas_ready": 2,
+    "cis_ready": true,
+    "nginx_ready": true,
+    "keeper_service_active": true,
+    "systemd_http_https_sockets_active": true,
+    "keeper_catalog_context": 1048576
+  }
+}

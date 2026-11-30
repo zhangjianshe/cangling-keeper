@@ -100,6 +100,13 @@ class API(http.server.BaseHTTPRequestHandler):
      if not results:tools([('list_directory',{})]);return
      event({'content':'恢复成功，未执行截断写入。'},'stop');self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush();return
     event({'tool_calls':[{'index':0,'id':'partial','type':'function','function':{'name':'write_file','arguments':'{"path":"cutoff.txt","content":"'}}]},'length');self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush();return
+   if user=='reasoning cutoff fixture':
+    event({'reasoning_content':'Private reasoning must not be displayed'},'length');self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush();return
+   if user=='reasoning recovery fixture':
+    if not any(m.get('keeperRuntimeFeedback') or '推理阶段耗尽单次输出预算' in str(m.get('content','')) for m in body['messages']):
+     event({'reasoning_content':'Private reasoning must not be displayed'},'length');self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush();return
+    if not results:tools([('list_directory',{})]);return
+    event({'content':'已恢复并读取目录。'},'stop');self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush();return
    if user in ['output cutoff fixture','filtered output fixture','tool cutoff fixture']:
     event({'content':'Partial answer preserved'})
     if user=='tool cutoff fixture':event({'tool_calls':[{'index':0,'id':'cutoff','type':'function','function':{'name':'write_file','arguments':json.dumps({'path':'cutoff.txt','content':'must not write'})}}]})
@@ -369,6 +376,9 @@ with tempfile.TemporaryDirectory(prefix='keeper-react-http-') as folder:
     answer=next(m for m in reversed(bad_detail['messages']) if m['role']=='assistant');assert 'Batch preview preserved' in answer['content'];assert answer['modelMetadata']['taskReasonCode']=='invalid_tool_call'
     assert next(m for m in reversed(call('agent_session',{'sessionId':bad})['messages']) if m['role']=='assistant')['modelMetadata']['taskReasonCode']=='invalid_tool_call'
     assert len([r for r in requests if any(m.get('role')=='user' and m.get('content')==prompt for m in r['messages'])])==1
+   reasoning=session('reasoning cutoff fixture');reasoning_detail=wait_for(reasoning,lambda d:not d['modelPending']);assert reasoning_detail['tasks'][-1]['status']=='failed' and not reasoning_detail['runs'];assert any('推理阶段耗尽' in m['content'] for m in reasoning_detail['messages']);assert not any('Private reasoning' in m['content'] for m in reasoning_detail['messages'])
+   assert len([r for r in requests if any(m.get('role')=='user' and m.get('content')=='reasoning cutoff fixture' for m in r['messages'])])==3
+   recovery=session('reasoning recovery fixture');recovery_detail=wait_for(recovery,lambda d:not d['modelPending']);assert recovery_detail['tasks'][-1]['status']=='complete' and len(recovery_detail['runs'])==1;assert not any('Private reasoning' in m['content'] for m in recovery_detail['messages'])
    for prompt,reason in [('output cutoff fixture','output_limit'),('filtered output fixture','model_filtered'),('tool cutoff fixture','output_limit')]:
     cutoff=session(prompt);cutoff_detail=wait_for(cutoff,lambda d:not d['modelPending']);assert cutoff_detail['tasks'][-1]['status']=='failed'
     assert not cutoff_detail['runs'] and not (root/'cutoff.txt').exists()
