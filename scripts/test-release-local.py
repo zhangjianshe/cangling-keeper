@@ -14,6 +14,8 @@ tests=[
  ['python3','scripts/test-mcp-images-http.py'],
  ['python3','scripts/test-plugins-http.py'],
  ['node','scripts/test-react-ui.cjs'],
+ ['node','scripts/test-attachment-viewport-ui.cjs'],
+ ['node','scripts/test-attachments-ui.cjs'],
  ['node','scripts/test-account-avatar-ui.cjs'],
  ['node','scripts/test-brand-update-ui.cjs'],
  ['node','scripts/test-profile-model-label-ui.cjs'],

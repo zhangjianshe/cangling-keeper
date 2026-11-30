@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{JSDOM}=require('jsdom');
+const dom=new JSDOM('<!doctype html><body><main id="agent-main"><div id="agent-timeline"><div id="agent-messages"></div></div><form id="agent-compose"><textarea id="agent-input"></textarea><div class="agent-compose-toolbar"><button id="agent-send"></button></div></form></main></body>',{url:'http://localhost/',runScripts:'outside-only'}),w=dom.window,d=w.document;
+const roots=[],meta={id:'image',kind:'image',name:'part.png',mimeType:'image/png',size:3,width:48,height:48};let reads=0;
+w.IntersectionObserver=class{constructor(callback,options){this.callback=callback;this.root=options.root;roots.push(this.root);}observe(target){Promise.resolve().then(()=>{this.callback([{target,isIntersecting:target.isConnected&&(!this.root||this.root.contains(target))}]);});}unobserve(){}disconnect(){}};
+w.URL.createObjectURL=()=> 'blob:preview';w.URL.revokeObjectURL=()=>{};
+const agent={ownerKey:'test',selected:'s',identityEpoch:0,detail:{sessionId:'s',draftAttachments:[meta],model:{supportsImages:true}}};
+const element=(tag,cls,text)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
+vm.runInContext(fs.readFileSync('ui/attachments.js','utf8'),dom.getInternalVMContext());
+const app=w.createKeeperAttachments({agent,element,invoke:async()=>{reads++;return {data:'YWJj'};},notice(){},ensureSession:async()=> 's',select:async()=>{},renderPending(){}});
+(async()=>{app.render();await new Promise(r=>setTimeout(r,0));assert.equal(roots[0],null);assert.equal(reads,1,'visible draft outside timeline must fetch image bytes');assert.equal(d.querySelector('#agent-attachment-drafts img').getAttribute('src'),'blob:preview');assert.equal(d.querySelector('#agent-timeline').contains(d.querySelector('#agent-attachment-drafts')),false);app.reset();dom.window.close();console.log('PASS visible composer image loads outside message timeline with viewport observer');})().catch(e=>{console.error(e);process.exitCode=1});

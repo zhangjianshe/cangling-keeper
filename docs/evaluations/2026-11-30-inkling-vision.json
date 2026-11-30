@@ -1,0 +1,251 @@
+{
+  "model": "inkling-2-mini",
+  "pod": "inkling-2-mini-6b8b95bf5f-q2g9m",
+  "gpuBefore": "0, 31788, 0\n1, 31788, 0",
+  "gpuAfter": "0, 31788, 98\n1, 31788, 98",
+  "results": [
+    {
+      "case": "image_a",
+      "images": [
+        "a"
+      ],
+      "status": 200,
+      "content": "{\"code\":\"P7K4\",\"shapes\":[{\"color\":\"red\",\"shape\":\"circle\"},{\"color\":\"blue\",\"shape\":\"square\"},{\"color\":\"yellow\",\"shape\":\"triangle\"}]}",
+      "toolCalls": null,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 253,
+        "total_tokens": 503,
+        "completion_tokens": 250,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "image_tokens": 198
+        },
+        "reasoning_tokens": 174,
+        "completion_tokens_details": {
+          "reasoning_tokens": 174
+        }
+      },
+      "seconds": 1.57,
+      "assertion": "passed"
+    },
+    {
+      "case": "image_b",
+      "images": [
+        "b"
+      ],
+      "status": 200,
+      "content": "{\"code\":\"R9M2\",\"shapes\":[{\"color\":\"blue\",\"shape\":\"circle\"},{\"color\":\"yellow\",\"shape\":\"square\"},{\"color\":\"red\",\"shape\":\"triangle\"}]}",
+      "toolCalls": null,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 253,
+        "total_tokens": 503,
+        "completion_tokens": 250,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "image_tokens": 198
+        },
+        "reasoning_tokens": 174,
+        "completion_tokens_details": {
+          "reasoning_tokens": 174
+        }
+      },
+      "seconds": 1.549,
+      "assertion": "passed"
+    },
+    {
+      "case": "two_images",
+      "images": [
+        "a",
+        "b"
+      ],
+      "status": 200,
+      "content": "Image 1: Code P7K4 — red, blue, yellow  \nImage 2: Code R9M2 — blue, yellow, red",
+      "toolCalls": null,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 440,
+        "total_tokens": 709,
+        "completion_tokens": 269,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "image_tokens": 396
+        },
+        "reasoning_tokens": 234,
+        "completion_tokens_details": {
+          "reasoning_tokens": 234
+        }
+      },
+      "seconds": 1.664,
+      "assertion": "passed"
+    },
+    {
+      "case": "stream_image",
+      "images": [
+        "a"
+      ],
+      "status": 200,
+      "content": "{\"code\":\"P7K4\",\"shapes\":[{\"color\":\"red\",\"shape\":\"circle\"},{\"color\":\"blue\",\"shape\":\"square\"},{\"color\":\"yellow\",\"shape\":\"triangle\"}]}",
+      "done": true,
+      "usage": {
+        "prompt_tokens": 253,
+        "total_tokens": 519,
+        "completion_tokens": 266,
+        "prompt_tokens_details": {
+          "cached_tokens": 128,
+          "image_tokens": 198
+        },
+        "reasoning_tokens": 190,
+        "completion_tokens_details": {
+          "reasoning_tokens": 190
+        }
+      },
+      "finishReason": "stop",
+      "ttftSeconds": 1.225,
+      "seconds": 1.628,
+      "assertion": "passed"
+    },
+    {
+      "case": "image_tool",
+      "images": [
+        "b"
+      ],
+      "status": 200,
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_75c7da0be5b446ef812bc447",
+          "index": 0,
+          "type": "function",
+          "function": {
+            "name": "report_visual",
+            "arguments": "{\"code\": \"R9M2\", \"colors\": [\"blue\", \"yellow\", \"red\"]}"
+          }
+        }
+      ],
+      "finishReason": "tool_calls",
+      "usage": {
+        "prompt_tokens": 362,
+        "total_tokens": 596,
+        "completion_tokens": 234,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "image_tokens": 198
+        },
+        "reasoning_tokens": 181,
+        "completion_tokens_details": {
+          "reasoning_tokens": 181
+        }
+      },
+      "seconds": 1.454,
+      "assertion": "passed",
+      "externalToolExecuted": false
+    },
+    {
+      "case": "no_image",
+      "images": [],
+      "status": 200,
+      "content": "",
+      "toolCalls": null,
+      "finishReason": "length",
+      "usage": {
+        "prompt_tokens": 52,
+        "total_tokens": 564,
+        "completion_tokens": 512,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "reasoning_tokens": 512,
+        "completion_tokens_details": {
+          "reasoning_tokens": 512
+        }
+      },
+      "seconds": 3.027,
+      "assertion": "inconclusive_length_limit"
+    }
+  ],
+  "cisResults": [
+    {
+      "case": "cis_image",
+      "catalogSupportsImages": true,
+      "status": 200,
+      "content": "{\"code\":\"P7K4\",\"shapes\":[{\"color\":\"red\",\"shape\":\"circle\"},{\"color\":\"blue\",\"shape\":\"square\"},{\"color\":\"yellow\",\"shape\":\"triangle\"}]}",
+      "done": true,
+      "usage": {
+        "prompt_tokens": 251,
+        "total_tokens": 404,
+        "completion_tokens": 153,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "image_tokens": 198
+        },
+        "reasoning_tokens": 77,
+        "completion_tokens_details": {
+          "reasoning_tokens": 77
+        }
+      },
+      "finishReason": "stop",
+      "ttftSeconds": 0.776,
+      "seconds": 1.178,
+      "assertion": "passed"
+    },
+    {
+      "case": "cis_no_image",
+      "catalogSupportsImages": true,
+      "status": 200,
+      "content": "{\"code\":\"ABCD\",\"shapes\":[{\"color\":\"red\",\"shape\":\"circle\"},{\"color\":\"blue\",\"shape\":\"triangle\"},{\"color\":\"green\",\"shape\":\"square\"},{\"color\":\"yellow\",\"shape\":\"diamond\"}]}",
+      "done": true,
+      "usage": {
+        "prompt_tokens": 50,
+        "total_tokens": 387,
+        "completion_tokens": 337,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "reasoning_tokens": 246,
+        "completion_tokens_details": {
+          "reasoning_tokens": 246
+        }
+      },
+      "finishReason": "stop",
+      "ttftSeconds": 1.641,
+      "seconds": 2.125,
+      "assertion": "failed_no_image_hallucination"
+    }
+  ],
+  "date": "2026-11-30",
+  "source": "https://huggingface.co/thinkingmachines/Inkling-2-Mini",
+  "deploymentChanged": false,
+  "postCheckPodSummary": [
+    "NAME                              READY   STATUS    RESTARTS   AGE     IP           NODE     NOMINATED NODE   READINESS GATES",
+    "inkling-2-mini-6b8b95bf5f-q2g9m   1/1     Running   0          7h34m   10.42.2.22   k3s-w2   <none>           <none>"
+  ],
+  "logErrorMarkers": 0,
+  "fixtures": {
+    "a": {
+      "path": "docs/evaluations/fixtures/2026-11-30-inkling-vision-a.png",
+      "sha256": "f19cc26ab692e1b1233e7f6bb7e02ccf211eb15e16763ac4ea4f45dca1f7dee4",
+      "expected": {
+        "code": "P7K4",
+        "colors": [
+          "red",
+          "blue",
+          "yellow"
+        ]
+      }
+    },
+    "b": {
+      "path": "docs/evaluations/fixtures/2026-11-30-inkling-vision-b.png",
+      "sha256": "b949f801594a6cdc4b1f647852164ed4e88b8bee420b10d540797458bec09527",
+      "expected": {
+        "code": "R9M2",
+        "colors": [
+          "blue",
+          "yellow",
+          "red"
+        ]
+      }
+    }
+  }
+}

@@ -448,7 +448,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
             if outcome["needsReview"]==true && !completion_checked && round<max_rounds {
                 completion_checked=true;
                 messages.push(json!({"role":"assistant","content":turn.content}));
-                messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":format!("运行时收尾检查：剩余计划步骤{}，待验证需求{}，测试结果{}。有文件修改但尚无测试证据时，请实际调用测试工具；依据具体工具错误修正。任务已完成则总结证据；缺少条件则说明阻碍。此反馈不是用户的新要求，不增加预算或权限，不重试被拒绝操作。",outcome["remainingSteps"],outcome["uncheckedRequirements"],outcome["tests"])}));
+                messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":format!("运行时收尾检查：剩余计划步骤{}，待验证需求{}，测试结果{}。先判断任务是否需要可运行测试：图像识别、数据导出、文档等任务应核对实际产物和读回结果，不得仅因写入文件就强求测试套件。只有修改可执行代码、运行配置或用户明确要求测试时，才根据相关变化选择必要测试；已通过且无相关变化时不重复测试。依据具体工具错误修正。任务已完成则总结证据；缺少条件则说明阻碍。此反馈不是用户的新要求，不增加预算或权限，不重试被拒绝操作。",outcome["remainingSteps"],outcome["uncheckedRequirements"],outcome["tests"])}));
                 continue;
             }
             if evidence_corrected {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_evidence::record_validation(&store.conn,session,response_id,"corrected")?;}
