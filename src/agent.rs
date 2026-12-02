@@ -578,11 +578,19 @@ pub(crate) async fn dispatch(
             let project=text(&args,"projectId")?;
             let directory={let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1",[&project],|r|r.get::<_,String>(0)).map_err(|_|"项目不存在")?};
             let action=args["action"].as_str().unwrap_or("list");
-            let tool=match action {"edit"=>"editor","list"=>"list_directory","read"=>"read_file",_=>return Err("不支持的浏览操作".into())};
+            let tool=match action {"edit"=>"editor","list"=>"list_directory","read"=>"read_file","image"=>"image",_=>return Err("不支持的浏览操作".into())};
             let mut request=json!({"path":args.get("path").cloned().unwrap_or(json!("."))});
             if action=="read" {request["startLine"]=args.get("startLine").cloned().unwrap_or(json!(1));request["lineCount"]=json!(200);}
             tokio::task::spawn_blocking(move || {
                 let root=cap_std::fs::Dir::open_ambient_dir(directory,cap_std::ambient_authority()).map_err(|_|"项目目录不可访问".to_string())?;
+                if tool=="image" {
+                    use base64::Engine;
+                    let path=request["path"].as_str().ok_or("无效路径")?;
+                    let ext=std::path::Path::new(path).extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+                    let mime=match ext.as_str(){"svg"=>"image/svg+xml","jpg"|"jpeg"=>"image/jpeg","png"=>"image/png","gif"=>"image/gif","webp"=>"image/webp","bmp"=>"image/bmp","avif"=>"image/avif",_=>return Err("不支持的图片格式".into())};
+                    let bytes=crate::agent_files::image_bytes(&root,path)?;
+                    return Ok(json!({"mimeType":mime,"data":base64::engine::general_purpose::STANDARD.encode(&bytes),"size":bytes.len()}));
+                }
                 if tool=="editor"{return crate::agent_files::editor_text(&root,request["path"].as_str().ok_or("无效路径")?);}
                 crate::agent_files::execute(&root,tool,&request,std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),|_|{})
             }).await.map_err(|_|"读取项目目录失败".to_string())?
@@ -623,7 +631,7 @@ pub(crate) async fn dispatch(
                 "INSERT INTO agent_projects VALUES (?1,?2,?3,?4)",
                 params![project, name, directory, now()],
             ) {
-                let _ = std::fs::remove_dir(&directory);
+                crate::agent_project_trash::cleanup_new_project(std::path::Path::new(&directory));
                 return Err(error.to_string());
             }
             Ok(json!({"id":project,"name":name,"directory":directory}))

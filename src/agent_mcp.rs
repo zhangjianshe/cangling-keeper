@@ -327,10 +327,15 @@ fn require_scope(store:&Store,session:&str,server:&Value)->Result<String,String>
 fn definitions_from(servers:Value,project:Option<&str>)->Vec<Value>{
     let mut result = Vec::new();
     for server in servers.as_array().unwrap().iter().filter(|s|s["enabled"]==true && project.is_none_or(|project|settings::applies(&s["projectIds"],project))) {
+        // Expose only the origin for an already enabled/project-scoped HTTP service.
+        // Never expose header values, query tokens, path secrets or stdio environment.
+        let origin=if matches!(server["transport"].as_str(),Some("http"|"sse")) {
+            server["command"].as_str().and_then(|s|crate::agent_mcp_http::validate_url(s).ok()).map(|u|format!("；连接源地址={}（仅连接信息，不代表其他API授权）",u.origin().ascii_serialization())).unwrap_or_default()
+        }else{String::new()};
         for (index, tool) in server["tools"].as_array().unwrap().iter().enumerate() {
             if !selected(tool,index){continue;}
             let title=tool["title"].as_str().unwrap_or_else(||tool["name"].as_str().unwrap_or(""));
-            result.push(json!({"type":"function","function":{"name":tool_id(server,tool,index),"description":format!("MCP 服务 {} / {}: {}",server["name"].as_str().unwrap_or(""),title,tool["description"].as_str().unwrap_or("")),"parameters":tool["inputSchema"]}}));
+            result.push(json!({"type":"function","function":{"name":tool_id(server,tool,index),"description":format!("MCP 服务 {} / {}: {}{}",server["name"].as_str().unwrap_or(""),title,tool["description"].as_str().unwrap_or(""),origin),"parameters":tool["inputSchema"]}}));
         }
     }
     result
@@ -674,6 +679,15 @@ mod pool_tests {
         assert!(supported_capabilities(&json!({"capabilities":{}})).is_err());
         assert!(supported_capabilities(&json!({"capabilities":{"resources":true}})).is_err());
         assert!(supported_capabilities(&json!({})).is_err());
+    }
+    #[test]
+    fn model_service_origin_never_exposes_connection_secrets(){
+        let mut server=json!({"id":"fixture","enabled":true,"name":"GeoNeMo","transport":"http","command":"http://127.0.0.1:8201/private-path/mcp?token=query-secret","args":["Authorization: Bearer header-secret"],"environment":{"SECRET":"environment-secret"},"projectIds":["p1"],"tools":[{"name":"catalog_search","enabled":true,"inputSchema":{"type":"object"}}]});
+        let defs=definitions_from(json!([server.clone()]),Some("p1"));let text=json!(defs).to_string();
+        assert!(text.contains("127.0.0.1:8201"));
+        for secret in ["private-path","query-secret","header-secret","environment-secret"]{assert!(!text.contains(secret));}
+        assert!(definitions_from(json!([server.clone()]),Some("p2")).is_empty());
+        server["transport"]=json!("stdio");assert!(!json!(definitions_from(json!([server]),Some("p1"))).to_string().contains("127.0.0.1:8201"));
     }
     #[test]
     fn native_selection_requires_explicit_same_kind_authorization() {

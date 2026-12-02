@@ -1,0 +1,101 @@
+From fe4b910f668b8f23d690035654ad0188edbac1a8 Mon Sep 17 00:00:00 2001
+From: zhangjianshe <zhangjianshe@gmail.com>
+Date: Wed, 2 Dec 2026 21:33:07 +0800
+Subject: [PATCH] Expose configured media API contract in catalog discovery
+
+---
+ core/mcp/src/geonemo/mcp/server.py        | 27 +++++++++++++++++
+ core/mcp/tests/test_media_service_hint.py | 37 +++++++++++++++++++++++
+ 2 files changed, 64 insertions(+)
+ create mode 100644 core/mcp/tests/test_media_service_hint.py
+
+diff --git a/core/mcp/src/geonemo/mcp/server.py b/core/mcp/src/geonemo/mcp/server.py
+index a61127c..d6e1919 100644
+--- a/core/mcp/src/geonemo/mcp/server.py
++++ b/core/mcp/src/geonemo/mcp/server.py
+@@ -136,6 +136,32 @@ class _CatalogResourceTemplate(ResourceTemplate):
+         )
+
+
++def _media_service_hint(scope: ToolScope | None) -> str:
++    """Advertise the configured public API origin, never credentials or source paths."""
++    endpoint = scope.services_endpoint if scope else os.environ.get(
++        "GEONEMO_SERVICES_API_ENDPOINT", "http://127.0.0.1:8000"
++    )
++    url = urlsplit(endpoint)
++    if (
++        url.scheme not in {"http", "https"}
++        or not url.hostname
++        or url.username
++        or url.password
++        or url.query
++        or url.fragment
++    ):
++        return ""
++    return (
++        " Media previews are separate from catalog metadata; "
++        "a missing imageUrl is not proof of no imagery. "
++        f"Configured Services API base: {endpoint.rstrip('/')}. "
++        "Use its /v1/media/records/{collection}/{record_id}/inspect and /preview routes "
++        "(URL-encode path components), with the caller's API authorization and collection scope. "
++        "MCP credentials do not grant raw API access. "
++        "Never guess a preview URL or substitute a footprint for raster pixels."
++    )
++
++
+ def _default_factory(
+     scope: ToolScope | None, *, render_report: bool = False, task_headers=None
+ ) -> ClientFactory:
+@@ -541,6 +567,7 @@ def create_server(
+         description=(
+             "Read one catalog record by collection and record_id and return its full metadata. "
+             "Private source paths are removed by the server. Fails if the record does not exist."
++            + _media_service_hint(scope)
+         ),
+         annotations=read_annotations,
+         structured_output=True,
+diff --git a/core/mcp/tests/test_media_service_hint.py b/core/mcp/tests/test_media_service_hint.py
+new file mode 100644
+index 0000000..31dc5af
+--- /dev/null
++++ b/core/mcp/tests/test_media_service_hint.py
+@@ -0,0 +1,37 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Offline discovery hints must not turn private configuration into model context."""
++
++import os
++import unittest
++from unittest.mock import patch
++
++from geonemo.mcp.scope import ToolScope
++from geonemo.mcp.server import _media_service_hint
++
++
++class MediaServiceHintTests(unittest.TestCase):
++    def test_scoped_api_base_and_real_media_routes(self):
++        scope = ToolScope(
++            services_endpoint="https://example.test/geonemo", allowed_collections=["demo"]
++        )
++        with patch.dict(os.environ, {"GEONEMO_SERVICES_API_ENDPOINT": "https://other.test"}):
++            value = _media_service_hint(scope)
++        self.assertIn("https://example.test/geonemo", value)
++        self.assertIn("/v1/media/records/{collection}/{record_id}/inspect", value)
++        self.assertIn("/preview", value)
++        self.assertNotIn("other.test", value)
++        self.assertIn("API authorization", value)
++
++    def test_credential_bearing_configuration_is_not_advertised(self):
++        for endpoint in [
++            "https://u:secret@example.test",
++            "https://example.test?token=secret",
++            "https://example.test#secret",
++            "file:///private/host",
++        ]:
++            with patch.dict(os.environ, {"GEONEMO_SERVICES_API_ENDPOINT": endpoint}):
++                self.assertEqual(_media_service_hint(None), "")
++
++
++if __name__ == "__main__":
++    unittest.main()
+--
+2.43.0

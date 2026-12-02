@@ -344,12 +344,37 @@ pub(crate) fn create(name: &str) -> Result<String, String> {
     loop {
         let path = destination(&parent, name, None)?;
         match std::fs::create_dir(&path) {
-            Ok(()) => return Ok(path.to_string_lossy().into_owned()),
+            Ok(()) => {
+                if let Err(e)=std::fs::create_dir(path.join("tmp")){let _=std::fs::remove_dir(&path);return Err(e.to_string());}
+                return Ok(path.to_string_lossy().into_owned());
+            },
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.to_string()),
         }
     }
 }
+/// Roll back only the empty directories initialized for a newly-created project.
+/// Never recursively remove files that another operation may have created.
+pub(crate) fn cleanup_new_project(path: &std::path::Path) {
+    if std::fs::symlink_metadata(path).is_ok_and(|m|m.is_dir()&&!m.file_type().is_symlink()) {
+        if let Ok(root)=cap_std::fs::Dir::open_ambient_dir(path,cap_std::ambient_authority()) {
+            let _=root.remove_dir("tmp");
+        }
+        let _=std::fs::remove_dir(path);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn new_project_rollback_keeps_user_files() {
+    let path=std::env::temp_dir().join(format!("keeper-project-rollback-{}",uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(path.join("tmp")).unwrap();
+    cleanup_new_project(&path);assert!(!path.exists());
+    std::fs::create_dir_all(path.join("tmp")).unwrap();std::fs::write(path.join("tmp/result.txt"),"keep").unwrap();
+    cleanup_new_project(&path);assert_eq!(std::fs::read_to_string(path.join("tmp/result.txt")).unwrap(),"keep");
+    std::fs::remove_dir_all(path).unwrap();
+}
+
 pub(crate) fn move_project(
     s: &Store,
     project: &str,

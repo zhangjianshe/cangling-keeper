@@ -52,8 +52,10 @@ pub(crate) fn managed(s: &Store) -> Result<Vec<Value>, String> {
 }
 const EARTH_SKILL:&str=include_str!("../skills/earth-workbench/SKILL.md");
 const CODING_SKILL:&str=include_str!("../skills/coding-workflow/SKILL.md");
-fn builtin_sources()->[(&'static str,&'static str,&'static str);2]{[
+const SENTINEL_SKILL:&str=include_str!("../skills/sentinel-imagery/SKILL.md");
+fn builtin_sources()->[(&'static str,&'static str,&'static str);3]{[
  ("earth-workbench","地球定位、项目图片与GeoJSON叠加、GLB模型加载、资源下载及渲染核验",EARTH_SKILL),
+ ("sentinel-imagery","公开Sentinel-2 L2A卫星影像的检索、筛选和下载；提供已验证STAC入口、标准库调用、云掩膜与缩放规则。遥感数据获取任务先加载。",SENTINEL_SKILL),
  ("coding-workflow","用于需要实现代码、运行测试并修复失败的多步编程任务；指导契约核对、证据定位、根因修复和验收收尾。普通问答或只读介绍无需加载。",CODING_SKILL)
 ]}
 fn builtins()->Vec<Value>{builtin_sources().into_iter().map(|(name,description,body)|json!({"id":format!("system-{name}"),"ref":format!("system:{name}"),"scope":"system","name":name,"description":description,"revision":format!("{:x}",Sha256::digest(body.as_bytes())),"readonly":true})).collect()}
@@ -428,7 +430,7 @@ pub(crate) fn load(
 #[cfg(test)] mod builtin_tests {
  use super::*;
  #[test] fn catalog_only_contains_metadata_and_documents_validate(){
-  let entries=builtins();assert_eq!(entries.len(),2);
+  let entries=builtins();assert_eq!(entries.len(),3);
   for (name,_,body) in builtin_sources(){
    crate::agent_skills::validate_document(body,name).unwrap();
    let e=entries.iter().find(|e|e["name"]==name).unwrap();

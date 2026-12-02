@@ -17,7 +17,7 @@ pub(crate) fn definitions() -> Vec<Value> {
     [
  ("write_file","创建或覆盖项目内 UTF-8 文件。由系统安全策略决定自动批准或等待用户确认；执行写入时自动逐级创建缺失的父目录（类似 mkdir -p），生成预览不会创建目录。新建文件使用 createOnly=true，同名文件存在时拒绝覆盖；不能与 expectedSha256 同时使用。修改已有文件时应将 read_file 返回的 sha256 传入 expectedSha256；不匹配则拒绝生成修改预览。",json!({"path":{"type":"string"},"content":{"type":"string"},"createOnly":{"type":"boolean"},"expectedSha256":{"type":"string","minLength":64,"maxLength":64}}),json!(["path","content"])),
  ("apply_patch","同源错误批量替换：先检查所有匹配位置，使用oldText/newText/expectedOccurrences以及expectedSha256，一次替换全部精确匹配；匹配次数必须与expectedOccurrences一致。不确定各处语义一致时使用edits逐组替换。支持行补丁：startLine/endLine（含首尾、最多200行）、newLines（新行数组，空数组删除），必须提供expectedSha256，不可与文本替换混用。多行文本转义困难时优先使用行补丁。精确替换文件，优先使用简单参数：path、oldText、newText、expectedSha256。newText 为空字符串表示删除匹配文本。仅多处修改时使用 edits 数组（1–20组），不能与单组参数混用。各组均匹配同一原始文件，禁止重叠、嵌套或依赖前一组的新文本；邻近修改合并成一组。oldText使用最小唯一片段，不要包含大片未改内容；任何一组失败均不写入，全部成功后只生成一份审批差异并写入一次。由系统安全策略决定自动批准或等待用户确认；应传入 read_file 的 sha256 作为 expectedSha256，拒绝基于旧版本修改。",json!({"path":{"type":"string"},"startLine":{"type":"integer","minimum":1},"endLine":{"type":"integer","minimum":1},"newLines":{"type":"array","maxItems":200,"items":{"type":"string"}},"oldText":{"type":"string"},"newText":{"type":"string"},"expectedOccurrences":{"type":"integer","minimum":1,"maximum":1000},"edits":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"oldText":{"type":"string","minLength":1},"newText":{"type":"string"}},"required":["oldText","newText"],"additionalProperties":false}},"expectedSha256":{"type":"string","minLength":64,"maxLength":64}}),json!(["path"])),
- ("run_tests","运行 Python unittest 测试，优先于手写测试 Shell。通过且无相关变化时复用近期结果，确需重测请提供具体 rerunReason。directory 默认 tests，pattern 默认 test*.py。生成完整命令供原安全策略审批；测试代码具有当前用户权限，并非沙箱。日志保存为项目根目录的 keeper-test-*.log（每流最多2 MiB），返回结构化摘要。测试结束清理所属进程组；测试通过不等于全部需求已验收。",json!({"rerunReason":{"type":"string","minLength":8,"maxLength":500},"directory":{"type":"string","maxLength":200},"pattern":{"type":"string","maxLength":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120}}),json!([])),
+ ("run_tests","运行 Python unittest 测试，优先于手写测试 Shell。通过且无相关变化时复用近期结果，确需重测请提供具体 rerunReason。directory 默认 tests，pattern 默认 test*.py。生成完整命令供原安全策略审批；测试代码具有当前用户权限，并非沙箱。日志保存为项目根目录的 tmp/keeper-test-*.log（每流最多2 MiB），返回结构化摘要。测试结束清理所属进程组；测试通过不等于全部需求已验收。",json!({"rerunReason":{"type":"string","minLength":8,"maxLength":500},"directory":{"type":"string","maxLength":200},"pattern":{"type":"string","maxLength":100},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120}}),json!([])),
  ("run_command","提出本机 shell 命令，默认在当前项目根目录运行。Python unittest 使用 run_tests；不得以 head/tail 截断测试进程输出，查看已保存的日志不受影响。系统按安全模式决定自动批准或等待用户确认完整命令和执行目录。以 Keeper 用户权限执行，不是文件沙箱。timeoutSeconds 默认 60，最多 120。命令结束会清理所属进程组，后台服务不能跨调用保活；测试服务器与请求应在同一命令中完成，并在 finally 中关闭。不猜端口、不使用宽泛 pkill。Bash 默认 pipefail；exitCode=0 仅代表命令成功，不代表测试全部通过，须核查测试数量、失败、跳过和截断情况。",json!({"command":{"type":"string"},"cwd":{"type":"string"},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":120}}),json!(["command"])),
 ].into_iter().map(|(name,description,properties,required)|json!({"type":"function","function":{"name":name,"description":description,"parameters":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}})).collect()
 }
@@ -602,7 +602,7 @@ impl Prepared {
                 {
                     return Err("执行目录已变化，请重新确认".into());
                 }
-                command_run(cwd, &self.review, &command, timeout, cancel, &mut progress)
+                command_run(&root, cwd, &self.review, &command, timeout, cancel, &mut progress)
             }
         }
     }
@@ -706,6 +706,7 @@ impl CommandOutput {
 }
 
 fn command_run(
+    root: &Dir,
     cwd: Dir,
     review: &Value,
     command: &str,
@@ -714,6 +715,7 @@ fn command_run(
     progress: &mut impl FnMut(String),
 ) -> Result<Value, String> {
     check(&cancel)?;
+    let temp=ensure_project_tmp(root)?;
     let mut cmd = Command::new(review["shell"].as_str().ok_or("缺少 shell")?);
     #[cfg(unix)]
     {
@@ -860,9 +862,9 @@ fn command_run(
         let prefix=review["testLogPrefix"].as_str().ok_or("缺少测试日志标识")?;
         let mut logs=Vec::new();
         for (suffix,bytes) in [("stdout",full_out),("stderr",full_err)] {
-            let name=format!("{prefix}-{suffix}.log");
+            let name=format!("tmp/{prefix}-{suffix}.log");
             let mut options=cap_std::fs::OpenOptions::new();options.write(true).create_new(true);
-            match cwd.open_with(&name,&options).and_then(|mut f|f.write_all(bytes)) {
+            match temp.open_with(format!("{prefix}-{suffix}.log"),&options).and_then(|mut f|f.write_all(bytes)) {
                 Ok(())=>logs.push(json!({"path":name,"bytes":bytes.len(),"truncated":if suffix=="stdout"{out.total>bytes.len()}else{err.total>bytes.len()}})),
                 Err(_)=>{result["testLogError"]=json!("日志保存失败；未覆盖已有文件，请查看执行输出");}
             }
@@ -944,6 +946,16 @@ mod tests {
         let p=prepare(root.clone(),dir.to_str().unwrap(),"apply_patch",&args,&flag()).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(),"a\nb\n");assert!(p.review["diff"].as_str().unwrap().contains("+B"));
         std::fs::write(&file,"user edit").unwrap();assert!(p.execute(flag(),|_|{}).is_err());assert_eq!(std::fs::read_to_string(&file).unwrap(),"user edit");
+        drop(root);std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn project_tmp_is_created_reused_and_rejects_files_or_links(){
+        let (dir,root)=fixture();
+        ensure_project_tmp(&root).unwrap();ensure_project_tmp(&root).unwrap();
+        assert!(dir.join("tmp").is_dir());std::fs::remove_dir(dir.join("tmp")).unwrap();
+        std::fs::write(dir.join("tmp"),"keep").unwrap();assert!(ensure_project_tmp(&root).is_err());
+        std::fs::remove_file(dir.join("tmp")).unwrap();
+        #[cfg(unix)] {std::os::unix::fs::symlink(dir.join("sub"),dir.join("tmp")).unwrap();assert!(ensure_project_tmp(&root).is_err());}
         drop(root);std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
@@ -1328,4 +1340,15 @@ pub(crate) fn undo_file(root:Arc<Dir>, directory:&str, review:&Value)->Result<Va
     if hash(current.0.as_bytes())!=expected{return Err("文件已有后续修改，拒绝撤销".into());}
     parent.remove_file(name).map_err(|_|"无法撤销新建文件")?;
     Ok(json!({"removed":true}))
+}
+
+/// Project-local scratch directory. Never follow a pre-existing link.
+pub(crate) fn ensure_project_tmp(root:&Dir)->Result<Dir,String>{
+    match root.create_dir("tmp") {
+        Ok(())=>{},
+        Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{},
+        Err(e)=>return Err(format!("无法创建项目 tmp 目录：{e}")),
+    }
+    no_links(root,Path::new("tmp"),false)?;
+    root.open_dir("tmp").map_err(|e|format!("项目 tmp 必须为目录：{e}"))
 }

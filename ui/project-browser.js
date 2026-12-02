@@ -15,9 +15,13 @@
   const modes=node('div','project-markdown-modes'),workspace=node('div','project-document-workspace'),rendered=node('article','project-markdown-preview');
   modes.setAttribute('role','group');modes.setAttribute('aria-label','Markdown 显示模式');modes.hidden=true;rendered.hidden=true;
   preview.replaceChildren(modes,workspace);workspace.append(code,rendered);
+  const imageView=node('div','project-image-preview'),image=node('img');imageView.hidden=true;imageView.append(image);workspace.append(imageView);
+  let imageUrl=null;
+  function clearImage(){image.onload=image.onerror=null;image.removeAttribute('src');imageView.hidden=true;if(imageUrl)URL.revokeObjectURL(imageUrl);imageUrl=null;}
   let viewMode='edit';
   for(const [value,label] of [['edit','编辑'],['preview','预览'],['split','分屏']]){const b=node('button','btn',label);b.type='button';b.dataset.mode=value;b.onclick=()=>{viewMode=value;updateView();};modes.append(b);}
   function updateView(){
+   if(!imageView.hidden){modes.hidden=true;code.hidden=rendered.hidden=true;return;}
    const markdown=!!file&&/\.(md|markdown)$/i.test(file);modes.hidden=!markdown;
    const mode=markdown?viewMode:'edit';workspace.dataset.mode=mode;code.hidden=mode==='preview';rendered.hidden=mode==='edit';
    for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
@@ -27,7 +31,7 @@
   }
   let guidanceMode=false,guidanceSession=null;
   let project=null,path='.',file=null,seq=0,popup=null,trigger=null,original='',hash='',editable=false,saving=false,creating=false;
-  const dirty=()=>!!file&&editor.getValue()!==original;
+  const dirty=()=>imageView.hidden&&!!file&&editor.getValue()!==original;
   function updateSave(){save.disabled=!editable||!dirty()||saving;const label=saving?'正在保存…':dirty()?'保存文件（有未保存修改）':'保存文件';save.title=label;save.setAttribute('aria-label',label);save.setAttribute('aria-busy',String(saving));}
   editor.session.on('change',()=>{updateSave();updateView();});
   const discard=async()=>!dirty()||await window.uiConfirm('当前文件有未保存的修改，放弃修改并继续？','未保存的修改');
@@ -47,9 +51,9 @@
   editor.commands.addCommand({name:'saveProjectFile',bindKey:{win:'Ctrl-S',mac:'Command-S'},exec:()=>save.click()});
 
   function closeMenu(focus=false){popup?.remove();popup=null;if(trigger){trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus();}trigger=null;}
-  function hide(){panel.classList.add('hidden');seq++;closeMenu();}
+  function hide(){clearImage();panel.classList.add('hidden');seq++;closeMenu();}
   function reset(){hide();project=null;file=null;list.replaceChildren();original='';editor.setValue('',-1);editor.setReadOnly(true);editable=false;updateSave();location.textContent='';location.title='';}
-  function clearPreview(){file=null;original='';hash='';editable=false;editor.setValue('',-1);editor.setReadOnly(true);updateSave();code.setAttribute('aria-label','文件编辑器');}
+  function clearPreview(){clearImage();file=null;original='';hash='';editable=false;editor.setValue('',-1);editor.setReadOnly(true);updateSave();code.setAttribute('aria-label','文件编辑器');}
   function renderBreadcrumbs(target){
    location.replaceChildren();location.setAttribute('role','navigation');location.setAttribute('aria-label','目录路径');location.title=project.directory+(target==='.'?'':(project.directory.endsWith('/')?'':'/')+target);
    const parts=target==='.'?[]:target.split('/');
@@ -67,7 +71,17 @@
   async function loadFile(target){
    const before=seq,identity=agent.identityEpoch;if(saving||creating||!await discard()||before!==seq||identity!==agent.identityEpoch)return;
    const version=++seq,epoch=agent.identityEpoch;clearPreview();code.setAttribute('aria-label',target);status.textContent='正在读取…';
-   try{const data=await invoke('agent_project_browse',{projectId:project.id,path:target,action:'edit'});if(version!==seq||epoch!==agent.identityEpoch)return;
+   try{
+    if(/\.(svg|jpe?g|png|gif|webp|bmp|avif)$/i.test(target)){
+     const data=await invoke('agent_project_browse',{projectId:project.id,path:target,action:'image'});if(version!==seq||epoch!==agent.identityEpoch)return;
+     const raw=Uint8Array.from(atob(data.data),c=>c.charCodeAt(0));imageUrl=URL.createObjectURL(new Blob([raw],{type:data.mimeType}));
+     file=target;image.alt=target;imageView.hidden=false;updateView();
+     list.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.path===target));
+     image.onload=()=>{if(version===seq&&epoch===agent.identityEpoch)status.textContent=`${image.naturalWidth} × ${image.naturalHeight} · ${Math.ceil(data.size/1024)} KiB`;};
+     image.onerror=()=>{if(version===seq&&epoch===agent.identityEpoch)status.textContent='图片无法显示，文件可能损坏或格式不受浏览器支持。';};
+     image.src=imageUrl;updateSave();return;
+    }
+    const data=await invoke('agent_project_browse',{projectId:project.id,path:target,action:'edit'});if(version!==seq||epoch!==agent.identityEpoch)return;
     file=target;list.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.path===target));original=data.content;hash=data.sha256;editable=data.editable;editor.setValue(original,-1);editor.setReadOnly(!editable);
     const ext=target.split('.').pop().toLowerCase(),modes={js:'javascript',ts:'typescript',json:'json',html:'html',htm:'html',css:'css',py:'python',java:'java',rs:'rust',c:'c_cpp',cpp:'c_cpp',h:'c_cpp',sh:'sh',yaml:'yaml',yml:'yaml',xml:'xml',md:'markdown',sql:'sql',ini:'ini'};editor.session.setMode('ace/mode/'+(modes[ext]||'text'));editor.resize();
     status.textContent=editable?'':'文件超过128 KiB，只读预览';updateSave();updateView();

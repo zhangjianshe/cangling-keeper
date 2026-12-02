@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-02",
+  "model": "qwen-coder-next",
+  "keeperSessionId": "ecf424a6-cae6-4371-a381-6b13f9bde7a5",
+  "checks": {
+    "old_service_unchanged": true,
+    "public_stac_query": {
+      "status": "passed",
+      "candidate_count": 32,
+      "best_id": "S2B_49SGR_20260831_0_L2A"
+    },
+    "geonemo_preview": {
+      "status": "passed",
+      "bytes": 297918,
+      "format": "JPEG",
+      "size": [
+        1024,
+        1024
+      ],
+      "mode": "RGB"
+    },
+    "rust_tests": {
+      "passed": 324,
+      "ignored": 1
+    },
+    "geonemo_mcp_tests": {
+      "passed": 9
+    },
+    "ruff": "passed",
+    "geonemo_mcp_package_build": "passed",
+    "openapi_generation": "passed",
+    "compose_validation": "blocked: installed Compose 2.27 does not support existing gpus key"
+  },
+  "limitations": [
+    "Initial public-query attempt used retired SciHub and invented public credentials; stopped before file write. Added verified Sentinel skill and retested successfully.",
+    "Initial preview attempt guessed an unrelated URL; stopped before execution. Added GeoNeMo configured API contract to tool discovery and retested.",
+    "Preview run initially invented a script/result; a missing-file error caused recovery. Final preview was independently read and verified.",
+    "Downloaded JPEG retained a .png filename; content validation succeeded, filename normalization remains a model artifact issue.",
+    "Model summary claimed more pages despite a 32-result response; candidate IDs and cloud values were real, pagination claim not accepted as verified.",
+    "Read-only calls and inspected temporary script execution were approved for this evaluation; account security mode remains ask.",
+    "No end-to-end classified-raster Earth rendering test in this evaluation."
+  ]
+}

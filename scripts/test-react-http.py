@@ -389,10 +389,10 @@ with tempfile.TemporaryDirectory(prefix='keeper-react-http-') as folder:
    retained=session('plan retention fixture');rd=wait_for(retained,lambda d:not d['modelPending']);assert len(rd['runs'])==2 and all(r['status']=='succeeded' for r in rd['runs']);assert json.loads(rd['runs'][-1]['output'])['acceptance'][0]['status']=='unverified'
    unified=session('unified test fixture');ud=wait_for(unified,lambda d:any(r['status']=='pending_approval' for r in d['runs']));ur=ud['runs'][-1]
    assert ur['tool']=='run_tests' and ur['review']['testRunner']=='unittest'
-   assert not list(root.glob('keeper-test-*.log'))
+   assert not list(root.glob('tmp/keeper-test-*.log'))
    call('agent_review_tool',{'sessionId':unified,'runId':ur['id'],'reviewHash':ur['review']['hash'],'approved':True})
    ud=wait_for(unified,lambda d:not d['modelPending']);assert ud['messages'][-1]['modelMetadata']['taskOutcome']['status']=='tests_passed'
-   assert len(list(root.glob('keeper-test-*.log')))==2
+   assert len(list(root.glob('tmp/keeper-test-*.log')))==2
    assert call('agent_session',{'sessionId':unified})['messages'][-1]['modelMetadata']['taskOutcome']==ud['messages'][-1]['modelMetadata']['taskOutcome']
    recovered=session('recover cutoff fixture');rd=wait_for(recovered,lambda d:not d['modelPending']);assert rd['tasks'][-1]['status'] not in ['failed','stopped'],rd['tasks']
    assert len(rd['runs'])==1 and rd['runs'][0]['status']=='succeeded' and not (root/'cutoff.txt').exists()

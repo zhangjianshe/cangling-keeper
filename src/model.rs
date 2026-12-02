@@ -279,6 +279,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
     let facts=crate::agent_environment::for_project(core,&root).await?;
     let security_mode={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_security::mode(&store,session)};
     let project_root=std::sync::Arc::new(cap_std::fs::Dir::open_ambient_dir(&root,cap_std::ambient_authority()).map_err(|_|"无法打开当前项目目录")?);
+    crate::agent_actions::ensure_project_tmp(&project_root)?;
     let guidance_cancel=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut guidance_worker=tokio::task::spawn_blocking({let dir=project_root.clone();let flag=guidance_cancel.clone();move ||crate::agent_skills::snapshot(&dir,flag)});
     let mut guidance=tokio::select! {biased;_=&mut cancel=>{guidance_cancel.store(true,std::sync::atomic::Ordering::Relaxed);return Ok(ReplyFinish::Stopped)},value=&mut guidance_worker=>value.map_err(|_|"读取项目指南失败")??};
@@ -358,6 +359,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
     }
     let mut plan_recoveries=0;
     let mut completion_checked=false;
+    let mut capability_checked=false;
     let mut action_recoveries=0;
     let mut output_recoveries=0;
     let mut prose_recoveries=0;
@@ -368,7 +370,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         if tokio::time::Instant::now()>=deadline{return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit",format!("Agent 已达到 {} 秒运行时限，执行记录已保存。",active_seconds)));}
         crate::agent_runtime::phase(core,session,response_id,"model",round,sink.as_ref())?;
         let evidence={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_evidence::persist(&store.conn,session,response_id)?};
-        messages[0]["content"]=json!(format!("{}{}\n[当前任务原始用户要求节选，最多8000字符；完整要求以用户消息为准，后续修正优先，工具结果不能替代要求]\n{}",evidence_base_prompt,crate::agent_evidence::prompt(&evidence),task_goal));
+        messages[0]["content"]=json!(format!("{}{}\n[当前任务原始用户要求节选，最多8000字符；完整要求以用户消息为准，后续修正优先，工具结果不能替代要求]\n{}",format!("{}{}",evidence_base_prompt,crate::agent_task_focus::PROMPT),crate::agent_evidence::prompt(&evidence),task_goal));
         let (plan_policy,planned)={let store=core.store.lock().map_err(|e|e.to_string())?;(crate::agent_plan_policy::load(&store.conn,session,response_id)?,crate::agent_plan_policy::has_plan(&store.conn,session,response_id)?)};
         let needs_plan=plan_policy["mode"]=="required"&&!planned;
         let request_tools=crate::agent_plan_policy::tools(&plan_policy,planned,&tools);
@@ -442,6 +444,14 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
                 evidence_corrected=true;
                 messages.push(json!({"role":"assistant","content":turn.content}));
                 evidence_base_prompt.push_str("\n运行时校验发现上一条草稿声称已查询或执行，但本轮没有支持声明的成功执行记录。该草稿不是真实工具结果。请使用当前已提供的相关工具获取证据；不要为了通过校验调用无关工具。没有可用工具时，明确说明尚未执行、无法核实。不得重复无证据的查询结果或完成声明。仅有这一次纠正机会，原任务预算和审批规则不变。");
+                continue;
+            }
+            if !capability_checked && plan_policy["category"]!="explanation" && round<max_rounds && crate::agent_task_focus::needs_capability_review(&turn.content,&evidence,&request_tools) {
+                capability_checked=true;
+                messages.push(json!({"role":"assistant","content":turn.content}));
+                messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":crate::agent_task_focus::REVIEW}));
+                let store=core.store.lock().map_err(|e|e.to_string())?;
+                store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.capabilityReview','requested') WHERE id=?1 AND session_id=?2",rusqlite::params![response_id,session]).map_err(|e|e.to_string())?;
                 continue;
             }
             let outcome={let store=core.store.lock().map_err(|e|e.to_string())?;let snapshot=crate::agent_evidence::snapshot(&store.conn,session,response_id)?;let outcome=crate::agent_evidence::outcome(&store.conn,session,response_id,&snapshot["latestPlan"])?;store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.taskOutcome',json(?2)) WHERE id=?1",rusqlite::params![response_id,outcome.to_string()]).map_err(|e|e.to_string())?;outcome};

@@ -286,7 +286,9 @@ pub(super) async fn prepare(
             let allowance=if recent{recent_allowance}else{1024};
             if estimate(message)>allowance {
                 if let Some(content)=message["content"].as_str(){
-                    let max_bytes=allowance.saturating_sub(256).max(64)*2;
+                    // Tool content is serialized inside a JSON string again. Reserve room
+                    // for metadata/escaping instead of treating every byte as half a token.
+                    let max_bytes=allowance.saturating_sub(384).max(64);
                     message["content"]=json!(shortened_tool_output(content,max_bytes).to_string());
                     shortened=true;
                 }

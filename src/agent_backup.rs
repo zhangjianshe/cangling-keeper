@@ -746,7 +746,7 @@ pub(crate) fn restore(core: &AppState, args: &Value) -> Result<Value, String> {
     })();
     if result.is_err() {
         for directory in created_dirs.iter().rev() {
-            let _ = std::fs::remove_dir(directory);
+            crate::agent_project_trash::cleanup_new_project(std::path::Path::new(directory));
         }
     }
     result

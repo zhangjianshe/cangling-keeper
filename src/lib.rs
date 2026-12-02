@@ -1,5 +1,6 @@
 mod agent_test_summary;
 mod agent_evidence;
+mod agent_task_focus;
 mod agent_earth;
 mod agent_earth_receipts;
 mod agent_earth_catalog;
