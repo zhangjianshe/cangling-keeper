@@ -34,6 +34,7 @@ pub(super) fn canonical(text: &str) -> Value {
 /// Advisory reuse metadata does not represent filesystem progress.
 pub(super) fn result(tool:&str,text:&str)->Value {
     let mut value=canonical(text);
+    if let Some(v)=value.as_object_mut(){v.remove("resultArtifact");}
     if tool=="read_file" {if let Some(v)=value.as_object_mut(){v.remove("readReuse");}}
     if tool=="read_files" {if let Some(items)=value["results"].as_array_mut(){for item in items {if let Some(v)=item["result"].as_object_mut(){v.remove("readReuse");}}}}
     if matches!(tool,"run_tests"|"run_command") {

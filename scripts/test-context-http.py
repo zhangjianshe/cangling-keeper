@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory(prefix='keeper-context-') as folder:
   # A different history must not reuse the other session's summary.
   mode='tools';t=call('agent_new_session')['id'];root=Path(call('agent_bootstrap')['projects'][0]['directory']);(root/'large.txt').write_text(('z'*900+'\n')*100)
   call('agent_send_message',{'sessionId':t,'content':'读取大型文件并保持原任务'});td=wait(t)
-  assert td['messages'][-1]['role']=='assistant' and td['messages'][-1]['content']=='测试回复',td['messages'][-1]
+  assert td['messages'][-1]['role']=='assistant' and td['messages'][-1]['content']=='测试回复',{'last':td['messages'][-1], 'requests':[(r.get('stream'),len(json.dumps(r))) for r in requests], 'runs':[(r['tool'],r['status'],len(r['output'])) for r in td['runs']]}
   assert len(td['runs'])==16 and all(len(r['output'])>10000 for r in td['runs']),[(r['tool'],r['status'],len(r['output'])) for r in td['runs']]
   assert td['messages'][-1]['modelMetadata']['context']['status']=='compacted'
   mode='bodies';fresh=call('agent_new_session')['id'];(root/'fresh.py').write_text('def fresh(): return 42\n');(root/'fresh_tests.py').write_text(('# file body validation '+('x'*30)+'\n')*50+'# LATEST_BODY_END\n');call('agent_send_message',{'sessionId':fresh,'content':'读取当前文件正文并保持末尾内容'});fd=wait(fresh);assert fd['messages'][-1]['content']=='测试回复',fd['messages'][-1]

@@ -48,3 +48,14 @@ systemd 安装迁移、会话输入聚焦、提示自动隐藏及 128/128/1800 �
 修正重跑汇总：`/tmp/keeper-release-regression-p6x2ncg2/verification-summary.json`。
 真实 Qwen 长任务及独立验收另见 `docs/evaluations/2026-11-28-qwen-long-128.md`，
 不要把发布回归夹具与真实模型评估混为同一验证范围。三平台发布构建仍以标签工作流结果为准。
+
+## 2026-12-06 / v0.0.148
+
+Rust 351项通过、1项既有忽略。完整本机发布回归38项中37项首次通过，
+上下文测试发现8个大结果引用在小窗口中仍占满预算。已在硬预算超限时进一步
+压缩持久结果引用，保留结果ID、按需读取参数和执行状态；原始结果不变。
+修复后重新运行Rust全量测试及上下文HTTP测试通过（包括压缩、重启、失败回退、
+停止和1M预算），其他37项无需重复。原始报告保留在
+`/tmp/keeper-release-regression-wm_3o10o/report.json`，修复后上下文结果在
+`/tmp/keeper-context-fixed.log`。另行验证大结果HTTP集成、Earth和环境HTTP、
+提示词评估脚本及GeoNeMo离线测试；不代表本次重新进行了真实模型性能评估。

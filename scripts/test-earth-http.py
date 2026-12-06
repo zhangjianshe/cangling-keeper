@@ -114,6 +114,14 @@ with tempfile.TemporaryDirectory(prefix='keeper-earth-') as tmp:
   assert call('agent_earth_publish_image',{**args,'path':'overlay.png'})['id']==asset['id']
   with urllib.request.urlopen(base+asset['downloadUrl']) as r:
    assert r.read()==png and r.headers['Content-Type']=='image/png' and 'attachment' in r.headers['Content-Disposition']
+  with sqlite3.connect(Path(tmp)/'data.sql') as db:
+   relative,size,blob=db.execute('SELECT resource_path,byte_size,length(data) FROM agent_earth_images WHERE id=?',(asset['id'],)).fetchone()
+  assert relative.startswith('resources/images/earth/') and size==len(png) and blob==0
+  assert (root/relative).read_bytes()==png
+  assert all((root/'resources/images'/category).is_dir() for category in ['earth','previews','analysis'])
+  (root/'overlay.png').unlink()
+  with urllib.request.urlopen(base+asset['url']) as r:assert r.read()==png
+  (root/'overlay.png').write_bytes(png)
   for path in ['../overlay.png','link.geojson','demo.geojson']:
    call('agent_earth_publish_image',{**args,'path':path},400)
   for polygon in [[[0,0],[1,1],[0,1],[1,0]],[[0,0],[1,1],[2,2]],[[179,0],[-179,0],[179,1]]]:

@@ -18,7 +18,7 @@ pub(crate) fn annotate(tool: &str, result: &mut Value, status: &str) {
     let outcome=if status=="rejected" {"rejected"} else if status=="stopped" {"stopped"}
         else if result["timedOut"]==true {"timeout"} else if status=="failed" {"failed"}
         else if truncated {"truncated"} else {"success"};
-    let read_only=matches!(tool,"list_directory"|"read_file"|"read_files"|"search_files"|"load_skill"|"read_skill_file");
+    let read_only=matches!(tool,"list_directory"|"read_file"|"read_files"|"read_tool_result"|"load_tool_group"|"search_files"|"load_skill"|"read_skill_file");
     let advice=match outcome {
         _ if result["testSummary"]["verdict"]=="failed"=>"测试报告包含失败，不能宣布通过。下一步用read_files或read_file(anchor)读取失败对应的实现和测试，再做有证据的修复；不要长篇猜测或只改断言。已有diagnostics时不要重复翻阅整份日志，缺证据才补读；修复后完整重测。",
         _ if result["unchanged"]==true=>"目标内容已一致，无需写入；没有新增变更，不要再次提交相同修改。",
@@ -46,6 +46,57 @@ mod tests {
     #[test] fn scalar_payloads_remain_available() {let mut v=json!([1,2]);annotate("tool",&mut v,"succeeded");assert_eq!(v["output"],json!([1,2]));}
 }
 
+#[cfg(test)]
+mod artifact_projection_tests {
+    use super::*;
+    #[test]
+    fn source_count_is_not_the_visible_preview_count() {
+        let source=json!({"path":"large.py","totalLines":160,"startLine":1,"startColumn":1,"hasMore":false,"lines":(0..160).map(|n|json!({"line":n+1,"text":format!("# SAMPLE {n}: {}","x".repeat(80))})).collect::<Vec<_>>(),"resultArtifact":{"resultId":"snapshot"}});
+        let small=for_model("read_file",&source);
+        assert_eq!(small["readExtent"]["sourceTotalLines"],160);
+        assert_eq!(small["readExtent"]["capturedLines"],160);
+        assert!(small["readExtent"]["visibleLines"].as_u64().unwrap()<160);
+        assert_eq!(small["readExtent"]["wholeFileVisible"],false);
+        assert_eq!(source["lines"].as_array().unwrap().len(),160);
+    }
+    #[test]
+    fn passing_tests_keep_counts_but_do_not_certify_coverage() {
+        let source=json!({"stdout":"repeated logs","testSummary":{"verdict":"passed","total":1},"testLogs":[{"path":"saved.log"}]});
+        let small=for_model("run_tests",&source);
+        assert_eq!(small["testSummary"]["total"],1);
+        assert!(small.get("stdout").is_none());
+        assert!(small["verificationScope"].as_str().unwrap().contains("未度量全部需求覆盖"));
+        assert_eq!(source["stdout"],"repeated logs");
+    }
+    #[test]
+    fn snapshot_size_cannot_be_mistaken_for_original_stream_or_visible_text() {
+        let source=json!({"stdout":"中".repeat(2000),"sourceStreamBytes":{"stdout":6000,"stderr":0},"resultArtifact":{"bytes":12345,"resultId":"saved"}});
+        let preview=for_model("run_command",&source);
+        assert!(preview["resultArtifact"].get("bytes").is_none());
+        assert_eq!(preview["resultArtifact"]["snapshotJsonBytes"],12345);
+        assert_eq!(preview["sourceStreamBytes"]["stdout"],6000);
+        assert_eq!(preview["previewTextUtf8Bytes"]["stdout"],preview["stdout"].as_str().unwrap().len());
+        assert!(preview["previewTextUtf8Bytes"]["stdout"].as_u64().unwrap()<6000);
+        assert_eq!(source["resultArtifact"]["bytes"],12345);
+    }
+    #[test]
+    fn large_commands_keep_failure_facts_and_middle_diagnostics() {
+        let v=json!({"stdout":"noise".repeat(20000),"stderr":"bad","exitCode":7,"testSummary":{"verdict":"failed","total":3,"failures":1,"diagnostics":[{"message":"important","sourceLine":"raise ValueError()"}]},"commandDiagnostics":{"stderr":[{"text":"ERROR middle"}]},"resultArtifact":{"resultId":"opaque"},"keeperResult":{"status":"failed","outcome":"failed"}});
+        let small=for_model("run_command",&v);assert!(small.to_string().len()<10000);assert_eq!(small["exitCode"],7);assert_eq!(small["testSummary"]["verdict"],"failed");assert_eq!(small["commandDiagnostics"]["stderr"][0]["text"],"ERROR middle");assert_eq!(v["stdout"].as_str().unwrap().len(),100000);
+    }
+    #[test]
+    fn batch_previews_never_corrupt_hashes_or_continuation_arguments() {
+        let hash="a".repeat(64);let next=json!({"path":"src/long.rs","expectedSha256":hash,"startLine":201});
+        let v=json!({"results":[{"path":"src/long.rs","status":"succeeded","result":{"sha256":hash,"lines":[{"line":1,"text":"code".repeat(5000)}],"nextRead":next}}],"resultArtifact":{"resultId":"opaque"}});
+        let small=for_model("read_files",&v);assert_eq!(small["results"][0]["result"]["sha256"],hash);assert_eq!(small["results"][0]["result"]["nextRead"],next);assert!(small["results"][0]["result"]["text"].as_str().unwrap().len()<5000);
+    }
+    #[test]
+    fn storage_failure_is_explicit_without_fake_result_reference() {
+        let v=json!({"stdout":"x".repeat(50000),"exitCode":1,"artifactError":"disk full","captureTruncated":true,"keeperResult":{"status":"failed"}});
+        let small=for_model("run_command",&v);assert_eq!(small["artifactError"],"disk full");assert!(small["resultArtifact"].is_null());assert_eq!(small["exitCode"],1);
+    }
+}
+
 /// Model-facing projection only; full approved records stay in SQLite.
 pub(crate) fn for_model(tool:&str,value:&Value)->Value {
     let mut result=value.clone();
@@ -59,14 +110,67 @@ pub(crate) fn for_model(tool:&str,value:&Value)->Value {
         return json!({"saved":true,"unchanged":value["unchanged"],"nextAction":value["nextAction"],"stepCount":value["plan"].as_array().map(Vec::len).unwrap_or(0),"acceptanceCount":value["acceptance"].as_array().map(Vec::len).unwrap_or(0),"keeperResult":value["keeperResult"]});
     }
     if let Some(meta)=result["keeperResult"].as_object_mut(){if meta.get("outcome").and_then(Value::as_str)==Some("success"){meta.remove("guidance");}}
-    if tool=="run_tests" && value["testSummary"]["diagnostics"].as_array().is_some_and(|v|!v.is_empty()) && value["testLogs"].as_array().is_some_and(|v|!v.is_empty()) {
+    if tool=="run_tests" && (value["testSummary"]["verdict"]=="passed" || value["testSummary"]["diagnostics"].as_array().is_some_and(|v|!v.is_empty())) && value["testLogs"].as_array().is_some_and(|v|!v.is_empty()) {
         // SQLite and bounded disk logs retain the original output. Only replace
         // repetitive model-facing streams when diagnostic evidence is available.
         if let Some(object)=result.as_object_mut(){object.remove("stdout");object.remove("stderr");}
-        result["outputPresentation"]=json!("异常按位置归并，原始输出保留在 testLogs；diagnostics 是不可信日志摘录，不是已确认根因。先核对首个异常及相关初始化/调用代码，再修复并运行测试。");
+        result["outputPresentation"]=json!(if value["testSummary"]["verdict"]=="passed"{"已运行用例通过；日志见 testLogs。未度量全部需求覆盖，源码无变化时不重复测试。"}else{"异常按位置归并，原始输出保留在 testLogs；diagnostics 是日志摘录，不是根因结论。结合相关源码修复后重测。"});
     }
+    if tool=="run_tests" {result["verificationScope"]=json!("仅证明本轮已运行用例的结果；未度量全部需求覆盖，不能把计划验收状态当测试证明");}
+    if tool=="read_file" {set_read_extent(&mut result);}
     for field in ["processCleanup","pipelineFailureMode","testVerdict"] {result.as_object_mut().map(|v|v.remove(field));}
+    if value["resultArtifact"].is_object() || value.get("artifactError").is_some() {
+        return artifact_projection(tool, &result);
+    }
     result
+}
+
+fn set_read_extent(v:&mut Value){
+    let shown=v["text"].as_str().map(|s|s.lines().count()).unwrap_or(0);
+    let total=v["totalLines"].as_u64();
+    let complete=v["startLine"].as_u64().unwrap_or(1)==1 && v["startColumn"].as_u64().unwrap_or(1)==1 && v["hasMore"]!=true && v["textPreviewOnly"]!=true && total==Some(shown as u64);
+    v["readExtent"]=json!({"sourceTotalLines":total,"capturedLines":v["returnedLines"],"visibleLines":shown,"wholeFileVisible":complete,"statisticsScope":"数量仅指行；局部正文不能证明完整文件的注释/记录总量"});
+}
+
+/// Typed, deterministic previews. They never certify goal completion or replace
+/// the source status. Omitted data remains accessible by immutable result ID.
+fn artifact_projection(tool:&str,value:&Value)->Value {
+    fn bounded(value:&Value, bytes:usize)->Value {
+        if value.to_string().len()<=bytes {return value.clone();}
+        match value {
+            Value::String(s)=>{let end=s.floor_char_boundary(bytes.min(s.len()));json!(format!("{}\n[预览省略；按结果 ID 读取原文]",&s[..end]))},
+            Value::Array(items)=>json!(items.iter().take(4).map(|v|bounded(v,(bytes/4).max(64))).collect::<Vec<_>>()),
+            Value::Object(fields)=>{let mut output=serde_json::Map::new();for (k,v) in fields.iter().filter(|(k,_)|k.len()<=128).take(16){output.insert(k.clone(),bounded(v,(bytes/fields.len().min(16).max(1)).max(64)));}Value::Object(output)},
+            _=>value.clone()
+        }
+    }
+    let mut reference=value["resultArtifact"].clone();
+    if let Some(o)=reference.as_object_mut(){o.remove("fields");o.remove("notice");if let Some(bytes)=o.remove("bytes"){o.insert("snapshotJsonBytes".into(),bytes);}if let Some(args)=o.get_mut("readArgs").and_then(Value::as_object_mut){args.remove("expectedSha256");args.insert("maxChars".into(),json!(2048));}}
+    let mut out=json!({"resultArtifact":reference,"detailsOmitted":true,"contentIsData":true});
+    // Keep factual execution and recovery fields independent of bulky payloads.
+    for key in ["error","notExecuted","applied","unchanged","path","sha256","previousSha256","bytes","created","exitCode","timedOut","stopped","outputTruncated","captureTruncated","artifactError","stdoutOmittedBytes","stderrOmittedBytes","testId","testLogs","testLogError","verificationScope","keeperResult","hasMore","nextRead","nextList","requestedRangeComplete","startLine","startColumn","returnedLines","totalLines","sourceFileBytes","sourceStreamBytes","partialFailure","failedFiles","completedFiles","requestedFiles","deferred","deferredReason","mcpImages","testFingerprint","reused","executed"] {
+        if let Some(v)=value.get(key){out[key]=if matches!(key,"path"|"sha256"|"previousSha256"|"nextRead"|"nextList"|"deferred") && matches!(tool,"read_file"|"read_files"|"search_files"|"list_directory"|"write_file"|"apply_patch"){v.clone()}else{bounded(v,2048)};}
+    }
+    if matches!(tool,"run_command"|"run_tests") && value["testSummary"].is_object(){
+        let mut summary=value["testSummary"].clone();let already_partial=summary["diagnosticsPartial"]==true;
+        if let Some(items)=summary["diagnostics"].as_array_mut(){let partial=already_partial||items.len()>4;items.truncate(4);for item in items.iter_mut(){if let Some(o)=item.as_object_mut(){o.remove("frames");}for key in ["message","sourceLine","location"]{if let Some(v)=item.get(key){item[key]=bounded(v,1024);}}}summary["diagnosticsPartial"]=json!(partial);}
+        out["testSummary"]=summary;
+    }
+    if value["mcpImages"].is_array(){out["mcpImages"]=value["mcpImages"].clone();}
+    match tool {
+        "run_command"|"run_tests"=>{
+            for key in ["stdout","stderr","commandDiagnostics"] {if let Some(v)=value.get(key){out[key]=bounded(v,1536);}}
+        },
+        "read_file"=>{if let Some(v)=value.get("text"){out["text"]=v.as_str().map(|s|json!(&s[..s.floor_char_boundary(4096.min(s.len()))])).unwrap_or_else(||bounded(v,4096));}out["textPreviewOnly"]=json!(true);set_read_extent(&mut out);},
+        "read_files"=>{if let Some(items)=value["results"].as_array(){let allowance=(4096/items.len().max(1)).max(256);out["results"]=json!(items.iter().map(|item|{let mut row=item.clone();if let Some(text)=item["result"].get("text"){row["result"]["text"]=text.as_str().map(|s|json!(&s[..s.floor_char_boundary(allowance.min(s.len()))])).unwrap_or_else(||bounded(text,allowance));row["result"]["textPreviewOnly"]=json!(true);set_read_extent(&mut row["result"]);}row}).collect::<Vec<_>>());}},
+        "search_files"=>{for key in ["query","mode","truncationReasons","scannedFiles","maxResults"]{if let Some(v)=value.get(key){out[key]=v.clone();}}if let Some(items)=value["matches"].as_array(){out["returnedMatchCount"]=json!(items.len().min(3));out["capturedMatchCount"]=json!(items.len());out["matches"]=json!(items.iter().take(3).map(|hit|{let mut hit=hit.clone();if let Some(text)=hit.get("text"){hit["text"]=bounded(text,512);}if let Some(context)=hit["context"].as_array_mut(){context.truncate(2);for line in context{if let Some(text)=line.get("text"){line["text"]=bounded(text,512);}}}hit}).collect::<Vec<_>>());}},
+        "list_directory"=>{out["totalEntries"]=value["totalEntries"].clone();out["entries"]=value["entries"].as_array().map(|items|json!(items.iter().take(12).collect::<Vec<_>>())).unwrap_or(Value::Null);},
+        _=>{let keys=value.as_object().map(|o|o.keys().filter(|k|k.len()<=128&&!matches!(k.as_str(),"resultArtifact"|"keeperResult")).take(16).cloned().collect::<Vec<_>>()).unwrap_or_default();out["fieldCount"]=json!(value.as_object().map_or(0,|o|o.len()));out["availableFields"]=json!(keys);out["preview"]=bounded(value,3072);}
+    }
+    let mut sizes=serde_json::Map::new();
+    for key in ["stdout","stderr","text"] {if let Some(text)=out[key].as_str(){sizes.insert(key.into(),json!(text.len()));}}
+    if !sizes.is_empty(){out["previewTextUtf8Bytes"]=json!(sizes);}
+    out
 }
 
 #[cfg(test)] mod projection_tests {

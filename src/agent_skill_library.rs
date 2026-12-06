@@ -55,7 +55,7 @@ const CODING_SKILL:&str=include_str!("../skills/coding-workflow/SKILL.md");
 const SENTINEL_SKILL:&str=include_str!("../skills/sentinel-imagery/SKILL.md");
 fn builtin_sources()->[(&'static str,&'static str,&'static str);3]{[
  ("earth-workbench","地球定位、项目图片与GeoJSON叠加、GLB模型加载、资源下载及渲染核验",EARTH_SKILL),
- ("sentinel-imagery","公开Sentinel-2 L2A卫星影像的检索、筛选和下载；提供已验证STAC入口、标准库调用、云掩膜与缩放规则。遥感数据获取任务先加载。",SENTINEL_SKILL),
+ ("sentinel-imagery","Sentinel-2 L2A影像检索、下载与GeoNeMo入库；优先使用项目GeoNeMo Sentinel MCP，提供公开STAC后备路径、校验、云掩膜与缩放规则。遥感数据获取任务先加载。",SENTINEL_SKILL),
  ("coding-workflow","用于需要实现代码、运行测试并修复失败的多步编程任务；指导契约核对、证据定位、根因修复和验收收尾。普通问答或只读介绍无需加载。",CODING_SKILL)
 ]}
 fn builtins()->Vec<Value>{builtin_sources().into_iter().map(|(name,description,body)|json!({"id":format!("system-{name}"),"ref":format!("system:{name}"),"scope":"system","name":name,"description":description,"revision":format!("{:x}",Sha256::digest(body.as_bytes())),"readonly":true})).collect()}

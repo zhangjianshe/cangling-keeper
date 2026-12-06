@@ -1,5 +1,11 @@
 # 真实编程任务评测集
 
+Inkling-2-mini 关键词/大小复测：两阶段共36次真实运行；探索组输入+5.3%，精简组输入−7.9%、完成8/8→8/8，见 [结果及逐样本审核](../../docs/evaluations/2026-12-05-context-inkling-keyword.md)。
+后续精简复测：同批任务新增 18 次真实运行，基线为已有快照版本，输入 token −29.0%、完成 7/8→8/8；剩余无效读取和事实错误见 [上下文精简报告](../../docs/evaluations/2026-12-05-context-refinement.md)。
+2026-12-05 大结果上下文管理：项目 tmp 快照、按需读取、输入/输出 token、独立完成率及收尾审核，见 [36 次真实运行报告](../../docs/evaluations/2026-12-05-context-results-comparison.md)。使用 `--suite context`，任务定义在 `scripts/eval_context_fixtures.py`；探索组和最终冻结组分别保留，不混算。
+
+2026-12-05 提示词真实模型 A/B：相同运行时下对比优化前后正文，包含独立完成验收、重复工具调用及收尾真实性审核，见 [评测报告](../../docs/evaluations/2026-12-05-prompt-comparison.md)。运行器为 `scripts/eval-prompt-comparison.py`，离线验证为 `python3 scripts/test-prompt-comparison.py`。
+
 运行 `python3 scripts/eval-agent-tasks.py prepare /tmp/keeper-eval-唯一名称` 创建三个独立项目。
 在 Keeper 中分别使用各项目目录，将 TASK.md 中任务发送给待评测模型；使用相同模型配置、安全模式和预算。
 完成后运行 `python3 scripts/eval-agent-tasks.py score /tmp/keeper-eval-唯一名称`。

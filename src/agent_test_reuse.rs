@@ -37,6 +37,7 @@ pub(crate) fn fingerprint(root: &Dir) -> Option<String> {
             let name = entry.file_name();
             let name = name.to_str()?;
             if matches!(name, ".git" | "__pycache__")
+                || (prefix == "/tmp" && name == "keeper-results")
                 || (name.starts_with("keeper-test-") && name.ends_with(".log"))
             {
                 continue;
@@ -138,7 +139,7 @@ pub(crate) fn reuse(
     {
         return None;
     }
-    let unsafe_work:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE session_id=?1 AND response_id=?2 AND rowid>(SELECT rowid FROM agent_runs WHERE id=?3) AND id<>?4 AND tool NOT IN ('read_file','read_files','list_directory','search_files','update_plan','write_file','apply_patch'))",rusqlite::params![session,response,previous,run],|r|r.get(0)).ok()?;
+    let unsafe_work:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE session_id=?1 AND response_id=?2 AND rowid>(SELECT rowid FROM agent_runs WHERE id=?3) AND id<>?4 AND tool NOT IN ('read_file','read_files','read_tool_result','load_tool_group','list_directory','search_files','update_plan','write_file','apply_patch'))",rusqlite::params![session,response,previous,run],|r|r.get(0)).ok()?;
     if unsafe_work {
         return None;
     }
@@ -157,6 +158,15 @@ pub(crate) fn reuse(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn generated_result_files_do_not_invalidate_source_fingerprint() {
+        let path=std::env::temp_dir().join(format!("keeper-fingerprint-results-{}",uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(path.join("tmp")).unwrap();std::fs::write(path.join("source.py"),"pass").unwrap();
+        let root=Dir::open_ambient_dir(&path,cap_std::ambient_authority()).unwrap();let initial=fingerprint(&root).unwrap();
+        std::fs::create_dir(path.join("tmp/keeper-results")).unwrap();std::fs::write(path.join("tmp/keeper-results/result.json"),"evidence").unwrap();
+        assert_eq!(fingerprint(&root).unwrap(),initial);std::fs::write(path.join("source.py"),"changed").unwrap();assert_ne!(fingerprint(&root).unwrap(),initial);
+        std::fs::remove_dir_all(path).unwrap();
+    }
     #[test]
     fn fingerprint_tracks_code_config_and_unreadable_scopes() {
         let path = std::env::temp_dir().join(format!("keeper-reuse-{}", uuid::Uuid::new_v4()));

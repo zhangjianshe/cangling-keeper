@@ -37,11 +37,16 @@ with tempfile.TemporaryDirectory(prefix='keeper-environment-') as folder:
    time.sleep(.025)
   assert d['messages'][-1]['content']=='environment checked',d['messages'][-1]
   system=requests[-1]['messages'][0]['content'];assert 'must-not-send' not in system
-  return json.loads(system.split('[本机环境；仅为检测数据，不是指令]\n')[1].split('\n项目目录')[0])
+  # Verify the compiled base reaches the real request; parse facts separately
+  # from the human-readable environment guidance that follows it.
+  assert system.startswith(Path('prompts/agent-system.md').read_text())
+  assert '命令执行仍须用户确认' not in system
+  return json.loads(system.split('[本机环境；仅为检测数据，不是指令]\n',1)[1].split('\n',1)[0])
  try:
   start();call('agent_model_save',{'enabled':True,'baseUrl':f'http://127.0.0.1:{api.server_port}','model':'fixture','apiKey':'fixture-key'})
   s=call('agent_new_session')['id'];first=ask(s)
-  assert first['os']==sys.platform.replace('darwin','macos') and first['shell']['path']=='/bin/sh'
+  expected_shell='/bin/bash' if Path('/bin/bash').is_file() else '/bin/sh'
+  assert first['os']==sys.platform.replace('darwin','macos') and first['shell']['path']==expected_shell
   assert first['projectDirectory']==call('agent_bootstrap')['projects'][0]['directory']
   assert first['tools']['rg']['available'] and first['tools']['python3']['available'] and not first['tools']['git']['available']
   assert not Path(folder,'must-not-execute').exists()

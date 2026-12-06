@@ -7,6 +7,18 @@ description: 检索、筛选和下载公开 Sentinel-2 L2A 遥感影像，处理
 
 先确认年份、时间范围、AOI 和景数。地名不是精确边界；一景瓦片不等于全市覆盖。用户仅询问方法时说明步骤；要求执行时使用实际工具。
 
+## GeoNeMo Sentinel 接入（优先检查）
+
+若本项目有已启用的 `GeoNeMo Sentinel` MCP，优先使用其真实工具定义执行检索、下载和入库，避免另写下载脚本。该本机桥接调用 GeoNeMo 仓库的公开 Sentinel 示例和官方目录/媒体 API；不等于原生 CDSE 完整 SAFE 下载。原生 `geonemo-services sentinel plan/sync/verify/catalog` 仍是需要 CDSE S3 凭据的独立路径，不能编造凭据。
+
+1. `sentinel_search(tile,start,end,max_cloud)`：日期跨度最多32天，选一景低云量影像。地名须先解析 AOI，并确认对应 MGRS 瓦片；例如信阳市区可用50SKA，但该瓦片不等于全市覆盖。
+2. 每个启动工具返回 `job_id`。用 `sentinel_job_status(job_id,wait_seconds=5)` 等待真实 `succeeded`；`queued/running` 不是失败，不要重复启动。成功检索任务的ID就是 `plan_id`。零候选时调整合法范围或说明没有命中，不下载空结果。
+3. `sentinel_download(plan_id)`：下载十个分析波段、SCL与元数据子集，大小上限2GiB；按提供方固定版本、大小和校验值验证。完成资源位于当前项目 `resources/sentinel/`，脚本日志及未完成文件在 `tmp/geonemo-sentinel/`。已有文件只有校验通过才复用。
+4. 下载成功后 `sentinel_ingest(plan_id,collection)`：经 GeoNeMo API 入库，生成20米RGB，并读回空间检索、影像尺寸和预览。使用明确集合名，不覆盖无关记录。返回 `persisted`、`record_id`、`preview` 等证据后才能报告完成；入库失败不等于下载失败，可以修复服务后重试入库，不重新下载。
+5. 后台任务独立于一次模型回复。用户要求停止时调用 `sentinel_cancel_job`，不能仅停止回复后声称下载已取消；保留已完成文件。GeoNeMo API 未启动或媒体根目录未授权时，报告具体错误，不能绕过服务访问数据库或自行扩大允许目录。
+
+若这些工具不存在或未启用，再使用下述公开 STAC 路径；不能把本地 GeoNeMo 目录为空解释为公开档案没有影像。
+
 ## 已验证的公开目录
 
 Earth Search STAC API：`https://earth-search.aws.element84.com/v1`。

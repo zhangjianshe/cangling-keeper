@@ -100,6 +100,10 @@ pub(crate) fn persist(conn: &Connection, session: &str, response: &str) -> Resul
 
 pub(crate) fn prompt(evidence: &Value) -> String {
     let mut evidence=evidence.clone();
+    // UI/audit retains the full record. The model needs status and outstanding
+    // work, not repeated self-authored check/evidence paragraphs each round.
+    if let Some(items)=evidence.get_mut("latestPlan").and_then(|p|p.get_mut("acceptance")).and_then(Value::as_array_mut){for item in items{if let Some(o)=item.as_object_mut(){o.remove("check");o.remove("evidence");}}}
+    if let Some(tests)=evidence.get_mut("outcome").and_then(|o|o.get_mut("tests")).and_then(Value::as_object_mut){for test in tests.values_mut(){if let Some(summary)=test.get_mut("summary").and_then(Value::as_object_mut){summary.remove("diagnostics");summary.remove("failureCases");summary.remove("scope");}}}
     if let Some(plan)=evidence["latestPlan"].as_object_mut(){plan.remove("modelReported");if let Some(items)=plan.get_mut("acceptance").and_then(Value::as_array_mut){for item in items {if let Some(v)=item.as_object_mut(){v.remove("modelReported");}}}}
     if let Some(calls)=evidence["calls"].as_array_mut(){if calls.len()>8 {calls.drain(..calls.len()-8);evidence["callsPresentation"]=json!("仅列最近8次调用；完整记录保留在会话中，总数见callCount/counts");}}
     format!(
@@ -112,7 +116,7 @@ pub(crate) fn prompt(evidence: &Value) -> String {
 /// Plan/skill calls and unsuccessful calls cannot substantiate external execution.
 pub(crate) fn unsupported_claim(text: &str, evidence: &Value) -> bool {
     let supported = evidence["calls"].as_array().is_some_and(|calls| calls.iter().any(|c|
-        c["status"] == "succeeded" && !matches!(c["tool"].as_str(), Some("load_skill" | "update_plan" | "expand_task_scope"))));
+        c["status"] == "succeeded" && !matches!(c["tool"].as_str(), Some("load_skill" | "load_tool_group" | "update_plan" | "expand_task_scope"))));
     if supported { return false; }
     let mut fenced = false;
     for line in text.lines() {

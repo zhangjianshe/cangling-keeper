@@ -47,6 +47,8 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 pub(crate) fn initialize(store: &Store) -> Result<(), String> {
+    crate::agent_result_store::initialize(store)?;
+    if let Err(error)=crate::agent_result_store::cleanup_orphans(store){eprintln!("大结果清理待重试：{error}");}
     store.conn.execute_batch("CREATE TABLE IF NOT EXISTS agent_tasks (response_id TEXT PRIMARY KEY,session_id TEXT NOT NULL,project_directory TEXT NOT NULL,status TEXT NOT NULL,step INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS agent_events (seq INTEGER PRIMARY KEY AUTOINCREMENT,session_id TEXT NOT NULL,response_id TEXT NOT NULL,event TEXT NOT NULL,payload TEXT NOT NULL,created_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_agent_events_session ON agent_events(session_id,seq); UPDATE agent_tasks SET status='interrupted' WHERE status IN ('running','model','tool','approval');").map_err(|e|e.to_string())?;
     let columns = store
         .conn
@@ -256,6 +258,14 @@ pub(crate) async fn execute(
     if let Err(error)=allowed{return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink.as_ref());}
     let plan_allowed={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_plan_policy::guard(&store.conn,session,response,&call.name,&parsed.as_ref().cloned().unwrap_or(Value::Null))};
     if let Err(error)=plan_allowed{return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink.as_ref());}
+    if call.name=="read_tool_result" {
+        let result={let store=core.store.lock().map_err(|e|e.to_string())?;parsed.as_ref().map_err(|_|"结果读取参数无效".to_string()).and_then(|args|crate::agent_result_store::read(&store,session,args))};
+        return finish_result(&core,session,response,&run,call,result,false,sink.as_ref());
+    }
+    if call.name=="load_tool_group" {
+        let result={let store=core.store.lock().map_err(|e|e.to_string())?;parsed.as_ref().map_err(|_|"工具组参数无效".to_string()).and_then(|args|crate::agent_context_policy::load_group(&store,session,response,args))};
+        return finish_result(&core,session,response,&run,call,result,false,sink.as_ref());
+    }
     if call.name=="expand_task_scope" {
         let result={let store=core.store.lock().map_err(|e|e.to_string())?;parsed.as_ref().map_err(|_|"任务范围参数无效".to_string()).and_then(|args|crate::agent_plan_policy::expand(&store.conn,session,response,args))};
         return finish_result(&core,session,response,&run,call,result,false,sink.as_ref());
@@ -610,6 +620,9 @@ fn finish_result(
         Ok(v) => ("succeeded", v),
         Err(error) => ("failed", json!({"error":error})),
     };
+    if !result.is_object(){result=json!({"output":result});}
+    // External services cannot mint Keeper-owned storage references.
+    if let Some(object)=result.as_object_mut(){object.remove("resultArtifact");object.remove("artifactError");}
     if result["notExecuted"]==true && result["unchanged"]!=true {status="failed";}
     if result["stopped"] == true
         || (cancelled && result["applied"] != true && result["exitCode"].as_i64().is_none())
@@ -620,6 +633,13 @@ fn finish_result(
     {
         status = "failed";
     }
+    // Save captured evidence BEFORE legacy limits or model-facing projection.
+    // Reading a saved page never creates a second artifact of that page.
+    if call.name!="read_tool_result" && result.to_string().len()>crate::agent_result_store::INLINE_BYTES {
+        let saved={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_result_store::save(&store,session,run,&call.name,status,&result)};
+        match saved {Ok(reference)=>result["resultArtifact"]=reference,Err(error)=>{result["artifactError"]=json!(error);result["captureTruncated"]=json!(true);}}
+    }
+    if let Some(object)=result.as_object_mut(){object.remove("capturedStreams");}
     while result.to_string().len() > 48000 {
         let key = if result.get("entries").is_some() {
             "entries"

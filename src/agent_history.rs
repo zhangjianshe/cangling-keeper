@@ -251,6 +251,7 @@ pub(crate) fn mutate(store: &Store, command: &str, args: &Value) -> Result<Value
             }
             purge_records(store, session)?;
             sql(tx.commit())?;
+            crate::agent_result_store::cleanup_orphans(store)?;
             return Ok(json!({"id":session,"purged":true}));
         }
         _ => return Err("未知会话操作".into()),

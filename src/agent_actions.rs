@@ -796,7 +796,9 @@ fn command_run(
     let mut last_progress = (0, 0);
     let mut out = CommandOutput::default();
     let mut err = CommandOutput::default();
-    if review["testRunner"]=="unittest"{out.full=Some(Vec::new());err.full=Some(Vec::new());}
+    // Bound capture to 2 MiB per stream; the runtime persists large captured
+    // streams outside model context, including middle sections of command logs.
+    out.full=Some(Vec::new());err.full=Some(Vec::new());
     let mut stopped = false;
     let mut timed_out = false;
     let mut exit = None;
@@ -853,6 +855,7 @@ fn command_run(
     let (stdout, stdout_omitted) = out.render();
     let (stderr, stderr_omitted) = err.render();
     let mut result = json!({"pipelineFailureMode":review["pipelineFailureMode"],"testVerdict":"not_assessed","testSummary":crate::agent_test_summary::summarize(&stdout,&stderr,exit,stopped||timed_out||stdout_omitted+stderr_omitted>0),"processCleanup":{"scope":"owned_process_group_or_job","attempted":owned.terminated,"guidance":"本次命令结束时已尝试清理所属进程组/Job；不支持跨调用保活服务。测试服务与请求应在同一命令中启动、使用并关闭；不要猜端口或使用宽泛 pkill。脱离所属进程组的进程不在此保证内。"},"exitCode":exit,"stdout":stdout,"stderr":stderr,"stopped":stopped,"timedOut":timed_out,"outputTruncated":stdout_omitted + stderr_omitted > 0,"stdoutOmittedBytes":stdout_omitted,"stderrOmittedBytes":stderr_omitted});
+    result["sourceStreamBytes"]=json!({"stdout":out.total,"stderr":err.total});
     if result["testSummary"]["format"]=="unittest" {if let Some(id)=crate::agent_test_summary::identity(command){result["testId"]=json!(id);}}
     if review["testRunner"]=="unittest" {
         let full_out=out.full.as_deref().unwrap_or_default();let full_err=err.full.as_deref().unwrap_or_default();
@@ -872,6 +875,14 @@ fn command_run(
         result["testLogs"]=json!(logs);
     }
     progress(serde_json::to_string_pretty(&result).unwrap_or_default());
+    if stdout_omitted+stderr_omitted>0 {
+        let stdout=String::from_utf8_lossy(out.full.as_deref().unwrap_or_default()).into_owned();
+        let stderr=String::from_utf8_lossy(err.full.as_deref().unwrap_or_default()).into_owned();
+        let excerpt=|text:&str|text.lines().enumerate().filter(|(_,line)|{let s=line.to_ascii_lowercase();["error","exception","traceback","failed","failure","fatal","panic"].iter().any(|w|s.contains(w))}).take(8).map(|(i,line)|json!({"line":i+1,"text":line.chars().take(400).collect::<String>()})).collect::<Vec<_>>();
+        result["commandDiagnostics"]=json!({"stdout":excerpt(&stdout),"stderr":excerpt(&stderr),"note":"关键词摘录，不是根因判断；完整采集文本按结果 ID 读取"});
+        result["captureTruncated"]=json!(out.total>out.full.as_ref().map_or(0,Vec::len)||err.total>err.full.as_ref().map_or(0,Vec::len));
+        result["capturedStreams"]=json!({"stdout":stdout,"stderr":stderr});
+    }
     Ok(result)
 }
 

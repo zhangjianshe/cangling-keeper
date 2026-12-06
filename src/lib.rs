@@ -1,6 +1,7 @@
 mod agent_test_summary;
 mod agent_evidence;
 mod agent_task_focus;
+mod agent_project_resources;
 mod agent_earth;
 mod agent_earth_receipts;
 mod agent_earth_catalog;
@@ -30,6 +31,8 @@ mod agent_runtime;
 mod agent_plan;
 mod agent_plan_policy;
 mod agent_tool_result;
+mod agent_result_store;
+mod agent_context_policy;
 mod agent_tool_args;
 mod agent_actions;
 mod app_update;

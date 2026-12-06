@@ -110,7 +110,7 @@ fn shortened_tool_output_inner(content: &str, max_bytes: usize, depth:usize) -> 
                 output[key]=json!(if head==tail {text.to_string()} else {format!("{}\n[上下文省略 {} 字节]\n{}",&text[..head],tail-head,&text[tail..])});
             }
         }
-        for key in ["path","sha256","error","notExecuted","applied","unchanged","startLine","startColumn","returnedLines","hasMore","diagnostics","diagnosticNote","testSummary","testId","testLogs","testLogError","repeatTestHint","keeperResult","nextList","nextRead","partialFailure","failedFiles","completedFiles","requestedFiles","deferredReason","deferred"] {
+        for key in ["resultArtifact","detailsOmitted","artifactError","captureTruncated","exitCode","timedOut","stopped","path","sha256","error","notExecuted","applied","unchanged","startLine","startColumn","returnedLines","hasMore","diagnostics","diagnosticNote","testSummary","testId","testLogs","testLogError","repeatTestHint","keeperResult","nextList","nextRead","partialFailure","failedFiles","completedFiles","requestedFiles","deferredReason","deferred"] {
             if let Some(value)=original.get(key).filter(|v|v.to_string().len()<=2048){output[key]=value.clone();}
         }
         if original["testSummary"].is_object() && output.get("testSummary").is_none() {
@@ -119,6 +119,7 @@ fn shortened_tool_output_inner(content: &str, max_bytes: usize, depth:usize) -> 
             summary["diagnosticsPartial"]=json!(true);
             output["testSummary"]=summary;
         }
+        if original["resultArtifact"].is_object(){output["resultArtifact"]=original["resultArtifact"].clone();}
         if output["keeperResult"].is_object(){output["keeperResult"].as_object_mut().unwrap().remove("guidance");output["keeperResult"]["truncated"]=json!(true);if output["keeperResult"]["status"]=="succeeded"{output["keeperResult"]["outcome"]=json!("truncated");}}
     }
     output
@@ -291,6 +292,23 @@ pub(super) async fn prepare(
                     let max_bytes=allowance.saturating_sub(384).max(64);
                     message["content"]=json!(shortened_tool_output(content,max_bytes).to_string());
                     shortened=true;
+                }
+            }
+        }
+    }
+    // A wide latest batch can fit only after trimming reference metadata too.
+    // Keep a durable lookup and execution facts; the snapshot remains unchanged.
+    if cost(messages,tools,supports_images)>hard_input_budget {
+        for message in messages.iter_mut().filter(|m|m["role"]=="tool") {
+            if let Some(content)=message["content"].as_str() {
+                if let Ok(value)=serde_json::from_str::<Value>(content) {
+                    if let Some(id)=value["resultArtifact"]["resultId"].as_str() {
+                        let mut minimal=json!({"detailsOmitted":true,"contextTruncated":true,"resultArtifact":{"resultId":id,"readArgs":{"resultId":id,"maxChars":512}}});
+                        for key in ["exitCode","timedOut","stopped","notExecuted","applied","unchanged","captureTruncated"] {if let Some(v)=value.get(key){minimal[key]=v.clone();}}
+                        if let Some(error)=value["error"].as_str(){minimal["error"]=json!(&error[..error.floor_char_boundary(256.min(error.len()))]);minimal["errorPreviewOnly"]=json!(true);}
+                        if value["keeperResult"].is_object(){minimal["keeperResult"]=json!({"status":value["keeperResult"]["status"],"outcome":value["keeperResult"]["outcome"],"truncated":true});}
+                        message["content"]=json!(minimal.to_string());shortened=true;
+                    }
                 }
             }
         }

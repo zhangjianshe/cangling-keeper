@@ -1103,6 +1103,12 @@ passed/failed 必须提供证据文字；这些仍是模型报告，不是运行
 该保护是保守检测，不能识别所有改写形式的重复，也不保证模型能修复根因。2026-11-27 同任务 Qwen Next 复测独立验收11/12，551.63秒（含审批），输入829675/输出16767 token；本轮未触发重复保护，最终仍达32轮上限，非字符串 title 校验未完成。不得将此结果当作检测已在真实任务中触发或任务已完成。
 
 
+### 提示词内容与维护
+
+大工具结果超过 8 KiB 时优先保存到当前项目 `tmp/keeper-results/`，模型先接收按工具类型生成的预览，并可通过 `read_tool_result` 按字段、关键词和范围读取快照。退出状态、关键诊断和来源证据继续保留；写盘失败与采集损失明确标注。存储限量、项目目录权限边界、清理和验证见 [`docs/agent-context-results.md`](docs/agent-context-results.md)。 后续增加 Earth 定义按需加载、旧正文去重、关键词定位及报告范围约束；同批真实模型复测和残余问题见 [上下文精简报告](docs/evaluations/2026-12-05-context-refinement.md)。 进一步按关键词导航并区分原始流、快照JSON及预览大小；[Inkling-2-mini同任务复测](docs/evaluations/2026-12-05-context-inkling-keyword.md) 保留探索组增量和最终精简组结果。
+
+基础提示词在 [`prompts/agent-system.md`](prompts/agent-system.md)，按任务、信任边界、工具、修改、计划、验证及交付分节，通过 `include_str!` 编译嵌入。修改后需重新构建、重启。运行时还会追加环境、安全模式、项目技能、执行证据和本轮计划规则；各部分职责与编写、验证约定见 [`docs/agent-prompts.md`](docs/agent-prompts.md)。
+
 ### coding-workflow 系统技能
 
 内置 `skills/coding-workflow/SKILL.md`，覆盖需求契约、错误证据定位、根因修复、测试隔离和收尾。技能索引默认可见，正文由 `load_skill` 按需读取，不自动执行代码或改变审批和预算。可在编程任务中明确要求使用 `$coding-workflow`；模型自动匹配索引并不保证实际加载。

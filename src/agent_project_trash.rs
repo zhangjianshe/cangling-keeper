@@ -286,6 +286,7 @@ pub(crate) fn purge(s: &Store, args: &Value, all: bool) -> Result<Value, String>
     }
     sql(tx.commit())?;
     // Persist deletion intent before touching files, so failures/crashes are retryable.
+    crate::agent_result_store::cleanup_orphans(s)?;
     finish_purges(s, Some(&ids))?;
     Ok(json!({"purged":true,"deletedProjects":ids.len(),"filesDeleted":true}))
 }
@@ -346,6 +347,8 @@ pub(crate) fn create(name: &str) -> Result<String, String> {
         match std::fs::create_dir(&path) {
             Ok(()) => {
                 if let Err(e)=std::fs::create_dir(path.join("tmp")){let _=std::fs::remove_dir(&path);return Err(e.to_string());}
+                let resources=cap_std::fs::Dir::open_ambient_dir(&path,cap_std::ambient_authority()).map_err(|e|e.to_string()).and_then(|root|crate::agent_project_resources::initialize(&root));
+                if let Err(e)=resources{cleanup_new_project(&path);return Err(e);}
                 return Ok(path.to_string_lossy().into_owned());
             },
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -358,7 +361,7 @@ pub(crate) fn create(name: &str) -> Result<String, String> {
 pub(crate) fn cleanup_new_project(path: &std::path::Path) {
     if std::fs::symlink_metadata(path).is_ok_and(|m|m.is_dir()&&!m.file_type().is_symlink()) {
         if let Ok(root)=cap_std::fs::Dir::open_ambient_dir(path,cap_std::ambient_authority()) {
-            let _=root.remove_dir("tmp");
+            for path in ["resources/images/earth","resources/images/previews","resources/images/analysis","resources/images","resources","tmp"] {let _=root.remove_dir(path);}
         }
         let _=std::fs::remove_dir(path);
     }

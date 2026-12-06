@@ -398,10 +398,21 @@ fn add_layer(scene: &mut Value, root: &cap_std::fs::Dir, path: &str) -> Result<(
     Ok(())
 }
 
-fn image_table(s:&Store)->Result<(),String>{s.conn.execute_batch("CREATE TABLE IF NOT EXISTS agent_earth_images(id TEXT PRIMARY KEY,owner TEXT NOT NULL,project TEXT NOT NULL,name TEXT NOT NULL,mime TEXT NOT NULL,sha TEXT NOT NULL,data BLOB NOT NULL,UNIQUE(owner,project,sha));").map_err(|e|e.to_string())}
+fn image_table(s:&Store)->Result<(),String>{
+    s.conn.execute_batch("CREATE TABLE IF NOT EXISTS agent_earth_images(id TEXT PRIMARY KEY,owner TEXT NOT NULL,project TEXT NOT NULL,name TEXT NOT NULL,mime TEXT NOT NULL,sha TEXT NOT NULL,data BLOB NOT NULL,UNIQUE(owner,project,sha));").map_err(|e|e.to_string())?;
+    let names={let mut q=s.conn.prepare("PRAGMA table_info(agent_earth_images)").map_err(|e|e.to_string())?;q.query_map([],|r|r.get::<_,String>(1)).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?};
+    for (name,sql) in [("resource_path","ALTER TABLE agent_earth_images ADD COLUMN resource_path TEXT NOT NULL DEFAULT ''"),("byte_size","ALTER TABLE agent_earth_images ADD COLUMN byte_size INTEGER NOT NULL DEFAULT 0")] {if !names.iter().any(|n|n==name){s.conn.execute_batch(sql).map_err(|e|e.to_string())?;}}
+    Ok(())
+}
 pub(crate) fn image_data(s:&Store,id:&str)->Result<(String,Vec<u8>),String>{
     image_table(s)?;let owner=crate::agent_account::owner(s)?;
-    s.conn.query_row("SELECT mime,data FROM agent_earth_images WHERE id=?1 AND owner=?2",rusqlite::params![id,owner],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"图片不存在或不属于当前账户".into())
+    let (mime,sha,path,bytes,directory):(String,String,String,Vec<u8>,String)=s.conn.query_row("SELECT i.mime,i.sha,i.resource_path,i.data,p.directory FROM agent_earth_images i JOIN agent_projects p ON p.id=i.project WHERE i.id=?1 AND i.owner=?2",rusqlite::params![id,owner],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(|_|"图片不存在或不属于当前账户")?;
+    let root=cap_std::fs::Dir::open_ambient_dir(directory,cap_std::ambient_authority()).map_err(|_|"项目资源目录不可访问")?;
+    if !path.is_empty(){return Ok((mime,crate::agent_project_resources::read(&root,&path,&sha)?));}
+    // Lazy migration: persist and verify the file before releasing the legacy BLOB.
+    let path=crate::agent_project_resources::write(&root,&owner,&sha,&mime,&bytes)?;
+    s.conn.execute("UPDATE agent_earth_images SET resource_path=?2,byte_size=?3,data=X'' WHERE id=?1 AND owner=?4 AND resource_path=''",rusqlite::params![id,path,bytes.len() as i64,owner]).map_err(|e|e.to_string())?;
+    Ok((mime,bytes))
 }
 fn publish_image(s:&Store,project:&str,root:&cap_std::fs::Dir,path:&str)->Result<Value,String>{
     let bytes=crate::agent_files::image_bytes(root,path)?;
@@ -411,9 +422,10 @@ fn publish_image(s:&Store,project:&str,root:&cap_std::fs::Dir,path:&str)->Result
     image_table(s)?;let owner=crate::agent_account::owner(s)?;let sha=crate::agent_actions::hash(&bytes);
     let old:Option<String>=s.conn.query_row("SELECT id FROM agent_earth_images WHERE owner=?1 AND project=?2 AND sha=?3",rusqlite::params![owner,project,sha],|r|r.get(0)).ok();
     let id=if let Some(id)=old{id}else{
-        let total:i64=s.conn.query_row("SELECT COALESCE(SUM(length(data)),0) FROM agent_earth_images WHERE owner=?1",[&owner],|r|r.get(0)).map_err(|e|e.to_string())?;
+        let total:i64=s.conn.query_row("SELECT COALESCE(SUM(CASE WHEN resource_path='' THEN length(data) ELSE byte_size END),0) FROM agent_earth_images WHERE owner=?1",[&owner],|r|r.get(0)).map_err(|e|e.to_string())?;
         if total+bytes.len() as i64>128*1024*1024{return Err("当前账户图片快照超过128 MiB上限".into());}
-        let id=uuid::Uuid::new_v4().to_string();s.conn.execute("INSERT INTO agent_earth_images VALUES (?1,?2,?3,?4,?5,?6,?7)",rusqlite::params![id,owner,project,name,meta["mimeType"].as_str().unwrap(),sha,bytes]).map_err(|e|e.to_string())?;id
+        let path=crate::agent_project_resources::write(root,&owner,&sha,meta["mimeType"].as_str().unwrap(),&bytes)?;
+        let id=uuid::Uuid::new_v4().to_string();s.conn.execute("INSERT INTO agent_earth_images(id,owner,project,name,mime,sha,data,resource_path,byte_size) VALUES (?1,?2,?3,?4,?5,?6,X'',?7,?8)",rusqlite::params![id,owner,project,name,meta["mimeType"].as_str().unwrap(),sha,path,bytes.len() as i64]).map_err(|e|e.to_string())?;id
     };
     Ok(json!({"id":id,"url":format!("/api/earth/images/{id}"),"downloadUrl":format!("/api/earth/images/{id}?download=1"),"name":name,"width":meta["width"],"height":meta["height"],"sha256":sha,"scope":"current_account_localhost"}))
 }
@@ -436,4 +448,27 @@ fn add_image(s:&Store,project:&str,scene:&mut Value,root:&cap_std::fs::Dir,path:
     if images.len()>=8 && !images.iter().any(|v|v["id"]==asset["id"]){return Err("最多8个图片图层".into());}
     images.retain(|v|v["id"]!=asset["id"]);
     images.push(json!({"id":asset["id"],"name":asset["name"],"polygon":points,"visible":true}));Ok(())
+}
+
+#[cfg(test)]
+mod image_resource_migration_tests {
+    use super::*;
+    #[test]
+    fn legacy_urls_survive_disk_migration_and_project_move() {
+        let parent=std::env::temp_dir().join(format!("keeper-image-migration-{}",uuid::Uuid::new_v4()));
+        let path=parent.join("old");std::fs::create_dir_all(&path).unwrap();
+        let s=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};
+        s.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE agent_projects(id TEXT PRIMARY KEY,directory TEXT);").unwrap();
+        s.conn.execute("INSERT INTO agent_projects VALUES ('project',?1)",[path.to_str().unwrap()]).unwrap();
+        image_table(&s).unwrap();let owner=crate::agent_account::owner(&s).unwrap();let bytes=b"legacy image fixture";let sha=crate::agent_actions::hash(bytes);
+        s.conn.execute("INSERT INTO agent_earth_images(id,owner,project,name,mime,sha,data) VALUES ('stable-id',?1,'project','old.png','image/png',?2,?3)",rusqlite::params![owner,sha,bytes.as_slice()]).unwrap();
+        assert_eq!(image_data(&s,"stable-id").unwrap().1,bytes);
+        let (file,size,blob):(String,i64,i64)=s.conn.query_row("SELECT resource_path,byte_size,length(data) FROM agent_earth_images",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert!(file.starts_with("resources/images/earth/"));assert_eq!(size,bytes.len() as i64);assert_eq!(blob,0);
+        let moved=parent.join("renamed");std::fs::rename(&path,&moved).unwrap();s.conn.execute("UPDATE agent_projects SET directory=?1",[moved.to_str().unwrap()]).unwrap();
+        assert_eq!(image_data(&s,"stable-id").unwrap().1,bytes);
+        s.set_setting("login_token","different-account-token").unwrap();s.set_setting("server_url","https://other.example").unwrap();
+        assert!(image_data(&s,"stable-id").is_err());
+        std::fs::remove_dir_all(parent).unwrap();
+    }
 }

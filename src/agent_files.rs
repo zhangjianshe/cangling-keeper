@@ -14,13 +14,15 @@ use std::{
 pub(crate) fn definitions() -> Vec<Value> {
     let mut values: Vec<Value> = [
         ("list_directory", "分页列出当前项目目录，返回名称、类型和大小。path 默认为 .；首次读取不要填写 expectedSha256；有 nextList 时只复制本目录返回的完整参数续读。offset 从0开始，expectedSha256 校验目录列表，不得猜测或复用文件哈希；变化时移除 expectedSha256 并将 offset 设为0重新读取首页。", json!({"path":{"type":"string"},"offset":{"type":"integer","minimum":0},"expectedSha256":{"type":"string","minLength":64,"maxLength":64}}), json!([])),
-        ("read_file", "读取项目相对路径的UTF-8文本。已知函数/片段时使用 path、anchor（唯一字面片段）、lineCount，一次返回附近上下文；已知行号使用 startLine、lineCount，默认200行。anchor不能与startLine/startColumn混用。startColumn仅复制nextRead续读参数，不用于行号。返回带行号内容；每页最多200行，每行片段最多1000字节。结果有 nextRead 时使用其完整参数续读，避免遗漏长行；startColumn 为首行从1开始的Unicode字符列，expectedSha256 用于拒绝跨文件版本续读。", json!({"path":{"type":"string"},"anchor":{"type":"string","minLength":1,"maxLength":200},"startLine":{"type":"integer","minimum":1},"startColumn":{"type":"integer","minimum":1},"expectedSha256":{"type":"string","minLength":64,"maxLength":64},"lineCount":{"type":"integer","minimum":1,"maximum":200}}), json!(["path"])),
-        ("search_files", "字面搜索，推荐 {query:函数名,path:已知文件,mode:content}；pattern是query兼容别名，二者只能选一，不支持正则。path可为单个文件，已知文件不要从项目根目录重复搜索。默认返回2行相邻上下文，后续使用contextReadArgs或read_files读取相关实现和测试。在项目相对文件路径和 UTF-8 内容中搜索字面字符串；mode 为 all（默认）、filename 或 content；extensions 可限制后缀，如 [rs,py]，不带点，不区分大小写。内容结果包含命中行/字符列、附近片段及可直接调用 read_file 的 readArgs。maxResults 可选1–50（默认50）；truncationReasons 说明截断原因，可缩小范围继续搜索。contextLines 可选0–5（默认2），返回前后相邻行；contextReadArgs 用于读取同一版本的完整上下文。递归搜索 path（默认 .），跳过链接、私密文件及构建缓存。", json!({"path":{"type":"string"},"query":{"type":"string","minLength":1,"maxLength":200},"pattern":{"type":"string","minLength":1,"maxLength":200},"caseSensitive":{"type":"boolean"},"contextLines":{"type":"integer","minimum":0,"maximum":5},"maxResults":{"type":"integer","minimum":1,"maximum":50},"mode":{"type":"string","enum":["all","filename","content"]},"extensions":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"string","minLength":1,"maxLength":16}}}), json!([])),
+        ("read_file", "项目UTF-8文本。已知函数优先anchor唯一字面定位（默认30行）；已知行号用startLine（默认200行），按需覆盖完整函数。anchor不能与startLine/startColumn混用。startColumn是从1开始的Unicode字符列，仅按nextRead续读。expectedSha256校验版本。每行最多1000字节；窗口完整/文件还有后续不表示必须读完。", json!({"path":{"type":"string"},"anchor":{"type":"string","minLength":1,"maxLength":200},"startLine":{"type":"integer","minimum":1},"startColumn":{"type":"integer","minimum":1},"expectedSha256":{"type":"string","minLength":64,"maxLength":64},"lineCount":{"type":"integer","minimum":1,"maximum":200}}), json!(["path"])),
+        ("search_files", "项目路径/UTF-8内容的字面搜索，不支持正则。推荐query=函数名、path=已知文件、mode=content；pattern是query别名，二选一。path默认.，mode默认all；extensions后缀不带点。默认maxResults=50、contextLines=2。命中提供同版本readArgs/contextReadArgs，按需读取完整函数；截断时缩小范围。不为重复确认扩大搜索。", json!({"path":{"type":"string"},"query":{"type":"string","minLength":1,"maxLength":200},"pattern":{"type":"string","minLength":1,"maxLength":200},"caseSensitive":{"type":"boolean"},"contextLines":{"type":"integer","minimum":0,"maximum":5},"maxResults":{"type":"integer","minimum":1,"maximum":50},"mode":{"type":"string","enum":["all","filename","content"]},"extensions":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"string","minLength":1,"maxLength":16}}}), json!([])),
     ].into_iter().map(|(name,description,properties,required)|json!({"type":"function","function":{"name":name,"description":description,"parameters":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}})).chain(crate::agent_earth::definitions()).chain(crate::agent_actions::definitions()).chain(std::iter::once(crate::agent_skills::definition())).chain(std::iter::once(crate::agent_plan::definition())).collect();
     let mut item=values.iter().find(|d|d["function"]["name"]=="read_file").unwrap()["function"]["parameters"].clone();
     values.push(crate::agent_plan_policy::expansion_tool());
+    values.push(crate::agent_result_store::definition());
+    values.push(crate::agent_context_policy::group_definition());
     item["properties"]["path"]["maxLength"]=json!(1024);
-    values.push(json!({"type":"function","function":{"name":"read_files","description":"批量读取1–8个已知的项目UTF-8文本文件；files每项使用read_file的参数。逐文件返回status及result/error，部分失败不表示全部失败或全部成功。总输出有界；deferred为本次未返回结果的完整参数，可作为下一次files。每个result的nextRead用于继续该文件，sha256保护版本；不是跨文件原子快照。优先用于已知相关文件，勿读取无关技能。","parameters":{"type":"object","properties":{"files":{"type":"array","minItems":1,"maxItems":8,"items":item}},"required":["files"],"additionalProperties":false}}}));
+    values.push(json!({"type":"function","function":{"name":"read_files","description":"批量读取1–8个已知相关文件，files沿用read_file参数。逐项status和result/error；部分失败不代表全部失败。deferred是未返回项的续读参数；各nextRead仅在缺少相关内容时使用。sha256校验版本，非跨文件原子快照。","parameters":{"type":"object","properties":{"files":{"type":"array","minItems":1,"maxItems":8,"items":item}},"required":["files"],"additionalProperties":false}}}));
     values
 }
 pub(crate) fn title(name: &str) -> &str {
@@ -41,6 +43,8 @@ pub(crate) fn title(name: &str) -> &str {
         "list_directory" => "列出项目目录",
         "read_file" => "读取项目文件",
         "read_files" => "批量读取项目文件",
+        "read_tool_result" => "读取已保存结果",
+        "load_tool_group" => "加载工具定义",
         "search_files" => "搜索项目文件",
         "load_skill" => "加载技能",
         "read_skill_file" => "读取技能资源",
@@ -292,7 +296,7 @@ fn execute_until(root:&Dir,name:&str,args:&Value,cancel:Arc<AtomicBool>,progress
                 }
             };
             let mut start = number("startLine", 1)?;
-            let count = number("lineCount", 200)?;
+            let count = number("lineCount", if args.get("anchor").is_some(){30}else{200})?;
             if count > 200 {
                 return Err("lineCount 最多 200".into());
             }
@@ -318,7 +322,7 @@ fn execute_until(root:&Dir,name:&str,args:&Value,cancel:Arc<AtomicBool>,progress
                 if (i as u64)+1<start{continue;}
                 let current_column=if (i as u64)+1==start{column}else{1};
                 if lines.len()>=count as usize || size>=12000 {
-                    read_stop=if lines.len()>=count as usize {if args.get("lineCount").is_some(){"requested_range"}else{"line_limit"}}else{"byte_limit"};
+                    read_stop=if lines.len()>=count as usize {if args.get("lineCount").is_some()||args.get("anchor").is_some(){"requested_range"}else{"line_limit"}}else{"byte_limit"};
                     next=json!({"path":raw,"startLine":i+1,"startColumn":current_column,"lineCount":count,"expectedSha256":hash});break;
                 }
                 let offset=if current_column==1{0}else{line.char_indices().nth((current_column-1).try_into().map_err(|_|"列号超出范围")?).map(|(index,_)|index).or_else(||if current_column-1==line.chars().count() as u64{Some(line.len())}else{None}).ok_or("startColumn 超出当前行范围")?};
@@ -329,7 +333,7 @@ fn execute_until(root:&Dir,name:&str,args:&Value,cancel:Arc<AtomicBool>,progress
                 let row=json!({"line":i+1,"text":fragment});size+=row.to_string().len();lines.push(row);
                 if end<rest.len(){read_stop="line_fragment_limit";next=json!({"path":raw,"startLine":i+1,"startColumn":current_column+fragment.chars().count() as u64,"lineCount":count,"expectedSha256":hash});break;}
             }
-            Ok(json!({"path":raw,"startLine":start,"startColumn":column,"lines":lines,"totalLines":all.len(),"sha256":hash,"truncated":!next.is_null() && read_stop!="requested_range","hasMore":!next.is_null(),"readStop":read_stop,"requestedRangeComplete":matches!(read_stop,"requested_range"|"end_of_file"),"nextRead":next}))
+            Ok(json!({"path":raw,"startLine":start,"startColumn":column,"lines":lines,"totalLines":all.len(),"sourceFileBytes":text.len(),"sha256":hash,"truncated":!next.is_null() && read_stop!="requested_range","hasMore":!next.is_null(),"readStop":read_stop,"requestedRangeComplete":matches!(read_stop,"requested_range"|"end_of_file"),"nextRead":next}))
         }
 
         "search_files" => {
@@ -474,6 +478,15 @@ mod tests {
         let fresh=run(&dir,"list_directory",json!({"offset":0})).unwrap();
         assert!(fresh["sha256"].as_str().is_some_and(|s|s.len()==64));
         assert!(run(&dir,"list_directory",json!({"expectedSha256":"0".repeat(64)})).is_err());
+        drop(dir);std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn anchored_window_is_complete_without_requesting_the_whole_file(){
+        let (root,dir)=fixture();let source=format!("def target():\n    return 1\n{}", "# unrelated\n".repeat(100));std::fs::write(root.join("focus.py"),&source).unwrap();
+        let v=run(&dir,"read_file",json!({"path":"focus.py","anchor":"def target"})).unwrap();
+        assert_eq!(v["lines"].as_array().unwrap().len(),30);assert_eq!(v["sourceFileBytes"],source.len());
+        assert_eq!(v["requestedRangeComplete"],true);assert_eq!(v["truncated"],false);assert_eq!(v["hasMore"],true);
+        let next=run(&dir,"read_file",v["nextRead"].clone()).unwrap();assert_eq!(next["startLine"],31);
         drop(dir);std::fs::remove_dir_all(root).unwrap();
     }
     #[test]

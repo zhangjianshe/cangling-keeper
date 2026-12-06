@@ -79,6 +79,10 @@ sceneApplied 仅表示场景指令已应用，不代表资源已下载或显示�
 
 - catalog_search/catalog_get_record 是目录发现，不是影像像元读取；返回的 catalog:// 标识和 footprint 不等于没有栅格资产。不能将覆盖框称为水稻候选掩膜或分类结果。
 - 先读取本轮实际提供的媒体工具；若 MCP 未提供媒体工具，可在用户授权范围内用命令/已安装客户端访问同一可信 GeoNeMo 服务。服务地址来自当前连接配置、服务发现或用户，不能猜测。GeoNeMo v1 的媒体路由为 `GET /v1/media/records/{collection}/{record_id}/inspect` 与 `/preview`；路径分量须 URL 编码。遵守该接口独立认证与 scope，不把 MCP token 当作 API token，不绕过 401/403，也不输出凭据。
-- inspect 核对坐标系、像元尺寸和 geo_bbox；preview 下载到项目 `tmp/` 并检查返回类型及实际图像。目录原始服务路径可能有意隐藏，不能因此断言文件不存在。413 表示读取限制，不是资产不存在；检查媒体资产清单及接口契约，不擅自提高全局限制。
+- inspect 核对坐标系、像元尺寸和 geo_bbox；preview 下载到项目 `resources/images/previews/` 并检查返回类型及实际图像。目录原始服务路径可能有意隐藏，不能因此断言文件不存在。413 表示读取限制，不是资产不存在；检查媒体资产清单及接口契约，不擅自提高全局限制。
 - 地球精确叠加优先使用可访问的原栅格，在项目内生成 EPSG:4326 北向上 PNG，再用其变换和范围调用 earth_add_image_layer。若只能取得预览，必须核对预览是否带边框、裁切或改变覆盖范围；无法确认配准时明确只能浏览，不能直接用目录 footprint 强行配准。
 - 分类图按类别着色、最近邻重采样，无数据透明。真彩色、指数、候选掩膜分别命名；保留未验证标记。先取得真实像元，再核对渲染报告，不用整景四边形替代分类分布。
+
+## 项目图片资源目录
+
+预览图保存在 resources/images/previews/，分析可视化保存在 resources/images/analysis/；脚本和日志保存在 tmp/。earth_publish_image/earth_add_image_layer 会将图片固化到 resources/images/earth/，数据库只保存资源元数据及项目相对路径。不要修改或清理 earth/ 下仍被图层引用的内容哈希文件。
