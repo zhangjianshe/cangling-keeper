@@ -797,3 +797,12 @@
 .agent-nav-section>summary>:is(#agent-project-trash,#agent-new-project){display:inline-flex;align-items:center;justify-content:center}.agent-nav-section>summary>:is(#agent-project-trash,#agent-new-project)>svg{display:block;flex:none;width:18px;height:18px}
 
 .project-image-preview{flex:1;min-width:0;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#f7f8fa}.project-image-preview img{display:block;max-width:100%;max-height:100%;object-fit:contain}.project-image-preview[hidden]{display:none}
+/* Dictation stays visible alongside attachments and send/stop at narrow widths. */
+.agent-speech-input{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:0;border-radius:7px;background:transparent;color:#71717a;cursor:pointer}.agent-speech-input:hover:not(:disabled){background:#efeff2}.agent-speech-input:disabled{opacity:.45;cursor:default}.agent-speech-input.is-recording{color:#dc2626;background:#fef2f2}.agent-speech-input:focus-visible{outline:2px solid #78a5ea;outline-offset:2px}.agent-speech-status{display:block;color:#64748b;font-size:12px;padding:4px 8px}.agent-speech-status[hidden]{display:none}
+@media(pointer:coarse){.agent-speech-input{width:44px;height:44px;flex-basis:44px}}
+.agent-speech-input.is-recording{position:relative}
+.agent-speech-input.is-recording::after{content:'';position:absolute;inset:2px;border:1px solid currentColor;border-radius:inherit;pointer-events:none;animation:agent-mic-ripple 1.6s ease-out infinite}
+.agent-speech-input.is-recording svg{transform-origin:center;animation:agent-mic-breathe 1.6s ease-in-out infinite}
+@keyframes agent-mic-ripple{0%{transform:scale(1);opacity:.5}80%,100%{transform:scale(1.35);opacity:0}}
+@keyframes agent-mic-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+@media(prefers-reduced-motion:reduce){.agent-speech-input.is-recording::after{display:none}.agent-speech-input.is-recording svg{animation:none}}

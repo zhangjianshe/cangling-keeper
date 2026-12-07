@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix='keeper-map-mcp-') as tmp:
   with urllib.request.urlopen(request,timeout=15) as r:return json.load(r)['result']
  def start():
   global proc
-  proc=subprocess.Popen([str(Path('target/debug/cangling-keeper').resolve()),'--listen',f'127.0.0.1:{port}','--data-dir',tmp,'--no-open'],env={**os.environ,'TMPDIR':tmp,'KEEPER_MAP_MCP_URL':map_url+'/mcp'},stdout=log,stderr=log)
+  proc=subprocess.Popen([str(Path('target/debug/cangling-keeper').resolve()),'--listen',f'127.0.0.1:{port}','--data-dir',tmp,'--no-open'],env={**os.environ,'TMPDIR':tmp,'KEEPER_SEARCH_MCP_URL':'','KEEPER_MAP_MCP_URL':map_url+'/mcp'},stdout=log,stderr=log)
   for _ in range(100):
    try:call('agent_bootstrap');return
    except Exception:time.sleep(.1)

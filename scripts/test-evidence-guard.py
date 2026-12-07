@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='keeper-evidence-') as tmp:
   req=urllib.request.Request(base+'/api/invoke/'+name,data=json.dumps(args).encode(),headers={'Content-Type':'application/json','Origin':base})
   with urllib.request.urlopen(req,timeout=10) as r:return json.load(r)['result']
  with open(Path(tmp)/'server.log','w') as log:
-  proc=subprocess.Popen([str(Path('target/debug/cangling-keeper').resolve()),'--listen',f'127.0.0.1:{port}','--data-dir',tmp,'--no-open'],env={**os.environ,'TMPDIR':tmp,'KEEPER_MAP_MCP_URL':''},stdout=log,stderr=log)
+  proc=subprocess.Popen([str(Path('target/debug/cangling-keeper').resolve()),'--listen',f'127.0.0.1:{port}','--data-dir',tmp,'--no-open'],env={**os.environ,'TMPDIR':tmp,'KEEPER_SEARCH_MCP_URL':'','KEEPER_MAP_MCP_URL':''},stdout=log,stderr=log)
   try:
    for _ in range(100):
     try:call('agent_bootstrap');break
