@@ -2,12 +2,24 @@
 (() => {
   'use strict';
   const escape = value => String(value || '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  // Keep image loads on this Keeper origin; never accept executable/data URLs from HTML.
+  const imageHtml=(src,alt='图片')=>{
+    try{const url=new URL(src,location.href);if(url.origin!==location.origin || !['http:','https:'].includes(url.protocol) || url.username || url.password)return escape(alt);
+      return '<img src="'+escape(url.href)+'" alt="'+escape(alt)+'">';
+    }catch(_){return escape(alt);}
+  };
   let math=[];
   const mathSlot=(text,display)=>{const index=math.push({text,display})-1;return '<'+(display?'div':'span')+' class="agent-math-slot-'+index+'"></'+(display?'div':'span')+'>';};
   const safeHtml=text=>String(text).split(/(\\?<\/?(?:details|summary)(?:\s+open)?\s*>)/ig).map(part=>/^\\?<\/?(?:details|summary)(?:\s+open)?\s*>$/i.test(part)?part.replace(/^\\/,''):escape(part)).join('');
   const parser = new marked.Marked({gfm:true,breaks:false,renderer:{
-    html(token){return safeHtml(token.text);},
-    image(token){return escape(token.text || '图片');},
+    html(token){
+      if(/^\s*<img\b[^>]*>\s*$/i.test(token.text)){
+        const doc=new DOMParser().parseFromString(token.text,'text/html'),img=doc.body.firstElementChild;
+        if(img?.tagName==='IMG')return imageHtml(img.getAttribute('src') || '',img.getAttribute('alt') || '图片');
+      }
+      return safeHtml(token.text);
+    },
+    image(token){return imageHtml(token.href,token.text || '图片');},
   },extensions:[{
     name:'safeDetails',level:'block',start(source){const index=source.search(/\\?<details(?:\s+open)?\s*>/i);return index<0?undefined:index;},
     tokenizer(source){
@@ -29,7 +41,7 @@
     tokenizer(source){const match=/^\$(?!\$|\s)((?:\\.|[^$\n])+?\S|[^$\s])\$(?!\$)/.exec(source) || /^\\\(([\s\S]+?)\\\)/.exec(source);if(match)return {type:'inlineMath',raw:match[0],text:match[1]};},
     renderer(token){return mathSlot(token.text,false);},
   }]});
-  const allowedTags=['p','br','h1','h2','h3','h4','h5','h6','strong','em','del','blockquote','ul','ol','li','pre','code','hr','a','table','thead','tbody','tr','th','td','details','summary','span','div'];
+  const allowedTags=['p','br','h1','h2','h3','h4','h5','h6','strong','em','del','blockquote','ul','ol','li','pre','code','hr','a','table','thead','tbody','tr','th','td','details','summary','span','div','img'];
   async function copy(text){
     if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);return;}
     const active=document.activeElement,input=document.createElement('textarea');input.value=text;input.style.cssText='position:fixed;left:-10000px;top:0';input.setAttribute('readonly','');document.body.append(input);input.select();
@@ -51,6 +63,15 @@
     }
     code.classList.add('hljs');
     const wrapper=document.createElement('div');wrapper.className='agent-code-block';
+    if(language==='svg' && source.length<=1000000){
+      const doc=new DOMParser().parseFromString(source,'image/svg+xml');
+      if(!doc.querySelector('parsererror') && doc.documentElement.localName==='svg' && doc.documentElement.namespaceURI==='http://www.w3.org/2000/svg'){
+        const clean=DOMPurify.sanitize(source,{USE_PROFILES:{svg:true,svgFilters:true},FORBID_TAGS:['foreignObject','script','style','image','use','animate','animateMotion','animateTransform','set'],FORBID_ATTR:['href','xlink:href','style']});
+        const preview=document.createElement('img');preview.alt='SVG 预览';preview.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(clean);
+        preview.style.cssText='display:block;max-width:100%;height:auto;max-height:640px;margin:12px auto';
+        wrapper.append(preview);
+      }
+    }
     const header=document.createElement('div');header.className='agent-code-header';
     const label=document.createElement('span');label.textContent=detected || '纯文本';
     const button=document.createElement('button');button.type='button';button.className='agent-code-copy';
@@ -74,7 +95,8 @@
     const expanded=Array.from(body.querySelectorAll('details')).map(node=>({title:node.querySelector('summary')?.textContent,open:node.open}));
     try{
       math=[];
-      body.innerHTML=DOMPurify.sanitize(parser.parse(source),{ALLOWED_TAGS:allowedTags,ALLOWED_ATTR:['href','title','class','start','align','open'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false});
+      body.innerHTML=DOMPurify.sanitize(parser.parse(source),{ALLOWED_TAGS:allowedTags,ALLOWED_ATTR:['href','title','class','start','align','open','src','alt'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false});
+      for(const img of body.querySelectorAll('img')){img.style.cssText='max-width:100%;height:auto';img.loading='lazy';}
       for(const link of body.querySelectorAll('a')){
         const href=link.getAttribute('href') || '';
         try{if(!['http:','https:','mailto:'].includes(new URL(href,location.href).protocol))link.removeAttribute('href');}catch(_){link.removeAttribute('href');}
