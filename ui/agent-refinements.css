@@ -35,10 +35,39 @@
   background: var(--keeper-hover);
   color: var(--keeper-text);
 }
+#agent-shell .agent-session-row {
+  border-radius: 10px;
+  padding-right: 6px;
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+#agent-shell .agent-session-row:hover { background: var(--keeper-hover); }
+#agent-shell .agent-session-row:has(.agent-session.active) { background: var(--keeper-selected); }
+#agent-shell .agent-session-row .agent-session,
+#agent-shell .agent-session-row .agent-session:hover,
+#agent-shell .agent-session-row .agent-session.active { background: transparent; }
 #agent-shell .agent-session.active {
   color: var(--keeper-primary-text);
-  background: var(--keeper-selected);
   font-weight: 550;
+}
+#agent-shell .agent-session-row:focus-within { box-shadow: inset 0 0 0 1px #b8cbed; }
+#agent-shell .agent-session-running {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0 7px;
+  border: 2px solid #cbd9ef;
+  border-top-color: #537bc0;
+  border-right-color: #8ca9d8;
+  animation: agent-session-spin 1s linear infinite;
+}
+#agent-shell .agent-session-row:has(.agent-session.active) .agent-session-running {
+  border-color: #c1cff0;
+  border-top-color: var(--keeper-primary-text);
+  border-right-color: #839fd6;
+}
+@media (prefers-reduced-motion: reduce) {
+  #agent-shell .agent-session-row { transition: none; }
+  #agent-shell .agent-session-running { animation: none; }
 }
 #agent-shell :is(.agent-project-icon,.agent-settings-toggle,.agent-sidebar-toggle-row button) {
   color: var(--keeper-muted);

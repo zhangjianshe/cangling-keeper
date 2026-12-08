@@ -497,7 +497,7 @@ pub(crate) async fn dispatch(
             match command {
                 "agent_profile_options"=>crate::agent_profiles::options(&store,&session),
                 "agent_profile_save"=>crate::agent_profiles::save(&store,&args),
-                "agent_profile_delete"=>{crate::agent_profiles::delete(&store,&session,&text(&args,"id")?)?;detail(&store,&session)},
+                "agent_profile_delete"=>{crate::agent_profiles::delete(&store,&session,&text(&args,"id")?,args["detachSessions"]==true)?;detail(&store,&session)},
                 _=>{crate::agent_profiles::choose(&store,&session,args["id"].as_str().unwrap_or(""))?;detail(&store,&session)}
             }
         }

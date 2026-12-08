@@ -202,22 +202,28 @@ pub(crate) fn choose(s: &Store, session: &str, id: &str) -> Result<(), String> {
     }
     s.set_setting(&format!("agent_profile:{session}"), id)
 }
-pub(crate) fn delete(s: &Store, session: &str, id: &str) -> Result<(), String> {
+pub(crate) fn delete(s: &Store, session: &str, id: &str, detach_sessions: bool) -> Result<(), String> {
     let all = list(s, session)?;
     if !all.as_array().unwrap().iter().any(|p| p["id"] == id) {
         return Err("智能体不存在".into());
     }
     let owner = crate::agent_account::owner(s)?;
-    let used:bool=s.conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_sessions a WHERE a.owner_key=?1 AND EXISTS(SELECT 1 FROM settings WHERE key='agent_profile:'||a.id AND value=?2))",params![owner,id],|r|r.get(0)).unwrap_or(true);
+    delete_owned(s,&owner,id,detach_sessions)
+}
+fn delete_owned(s:&Store,owner:&str,id:&str,detach:bool)->Result<(),String>{
+    let tx=s.conn.unchecked_transaction().map_err(|e|e.to_string())?;
+    let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_profiles WHERE id=?1 AND owner=?2)",params![id,owner],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if !exists{return Err("智能体不存在或不属于当前账户".into());}
+    let linked="SELECT a.id FROM agent_sessions a JOIN settings k ON k.key='agent_profile:'||a.id AND k.value=?2 WHERE a.owner_key=?1";
+    let used:bool=tx.query_row(&format!("SELECT EXISTS({linked})"),params![owner,id],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if used && !detach{return Err("智能体仍被会话使用，可选择将关联会话切换为通用助手后删除".into());}
     if used {
-        return Err("智能体仍被会话使用，请先切换为通用助手再删除".into());
+        let busy:bool=tx.query_row(&format!("SELECT EXISTS(SELECT 1 FROM agent_model_pending WHERE session_id IN ({linked})) OR EXISTS(SELECT 1 FROM agent_runs WHERE session_id IN ({linked}) AND status IN ('running','approved','pending_approval'))"),params![owner,id],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if busy{return Err("关联会话仍有任务运行或等待审批，请先完成或停止任务，再批量切换并删除；尚未修改任何会话。".into());}
+        tx.execute(&format!("UPDATE settings SET value='' WHERE key IN (SELECT 'agent_profile:'||id FROM ({linked}))"),params![owner,id]).map_err(|e|e.to_string())?;
     }
-    s.conn
-        .execute(
-            "DELETE FROM agent_profiles WHERE id=?1 AND owner=?2",
-            params![id, owner],
-        )
-        .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM agent_profiles WHERE id=?1 AND owner=?2",params![id,owner]).map_err(|e|e.to_string())?;
+    tx.commit().map_err(|e|e.to_string())?;
     Ok(())
 }
 pub(crate) fn includes(profile: &Value, field: &str, name: &str) -> bool {
@@ -269,4 +275,45 @@ pub(crate) fn validate_snapshot(p: &Value) -> Result<(), String> {
     strings(&p["skills"])?;
     strings(&p["mcpTools"])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod deletion_tests {
+    use super::*;
+    fn fixture()->Store{
+        let s=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};
+        s.conn.execute_batch("CREATE TABLE agent_profiles(id TEXT PRIMARY KEY,owner TEXT);
+        CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,owner_key TEXT);
+        CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT);
+        CREATE TABLE agent_model_pending(session_id TEXT);
+        CREATE TABLE agent_runs(session_id TEXT,status TEXT);
+        INSERT INTO agent_profiles VALUES('p','me');
+        INSERT INTO agent_sessions VALUES('a','me'),('b','me'),('foreign','other');
+        INSERT INTO settings VALUES('agent_profile:a','p'),('agent_profile:b','p'),('agent_profile:foreign','p'),('unrelated','keep');").unwrap();s
+    }
+    #[test]
+    fn bulk_detach_is_explicit_and_owner_scoped(){
+        let s=fixture();
+        assert!(delete_owned(&s,"me","p",false).is_err());
+        assert!(delete_owned(&s,"other","p",true).is_err());
+        delete_owned(&s,"me","p",true).unwrap();
+        assert_eq!(s.get_setting("agent_profile:a").unwrap().unwrap(),"");
+        assert_eq!(s.get_setting("agent_profile:b").unwrap().unwrap(),"");
+        assert_eq!(s.get_setting("agent_profile:foreign").unwrap().unwrap(),"p");
+        assert_eq!(s.get_setting("unrelated").unwrap().unwrap(),"keep");
+        assert_eq!(s.conn.query_row("SELECT count(*) FROM agent_profiles",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        assert_eq!(s.conn.query_row("SELECT count(*) FROM agent_sessions",[],|r|r.get::<_,i64>(0)).unwrap(),3);
+    }
+    #[test]
+    fn active_tasks_prevent_all_changes(){
+        let s=fixture();
+        s.conn.execute("INSERT INTO agent_model_pending VALUES('b')",[]).unwrap();
+        assert!(delete_owned(&s,"me","p",true).is_err());
+        assert_eq!(s.get_setting("agent_profile:a").unwrap().unwrap(),"p");
+        s.conn.execute("DELETE FROM agent_model_pending",[]).unwrap();
+        s.conn.execute("INSERT INTO agent_runs VALUES('a','pending_approval')",[]).unwrap();
+        assert!(delete_owned(&s,"me","p",true).is_err());
+        s.conn.execute("UPDATE agent_runs SET status='succeeded'",[]).unwrap();
+        delete_owned(&s,"me","p",true).unwrap();
+    }
 }
