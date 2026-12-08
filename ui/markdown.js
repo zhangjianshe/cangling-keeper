@@ -86,7 +86,7 @@
     if(previous)pre.scrollLeft=previous.node.querySelector('pre')?.scrollLeft || 0;
     wrapper._codeSnapshot={source,language,node:wrapper};return wrapper;
   }
-  function render(body,source,markdown=true){
+  function render(body,source,markdown=true,loadProjectImage=null){
     if(body._source===source && body._markdown===markdown)return;
     body._source=source;body._markdown=markdown;
     body.classList.toggle('agent-markdown',markdown);
@@ -109,6 +109,25 @@
         katex.render(formula.text,slot,{displayMode:formula.display,throwOnError:false,trust:false,maxExpand:1000,maxSize:20,strict:'ignore',macros:{}});
       }
       Array.from(body.querySelectorAll('details')).forEach((node,index)=>{if(expanded[index]?.title===node.querySelector('summary')?.textContent)node.open=expanded[index].open;});
+      if(loadProjectImage){
+        const paths=new Set();
+        for(const ref of body.querySelectorAll('code,a')){
+          if(ref.closest('pre'))continue;
+          const path=(ref.tagName==='A'?ref.getAttribute('href'):ref.textContent) || '';
+          if(/^resources\/(?:[\p{L}\p{N}_. -]+\/)*[\p{L}\p{N}_. -]+\.svg$/iu.test(path) && !path.split('/').some(p=>p==='.'||p==='..'))paths.add(path);
+        }
+        for(const path of Array.from(paths).slice(0,8)){
+          const figure=document.createElement('figure'),caption=document.createElement('figcaption');caption.textContent=path;figure.append(caption);body.append(figure);
+          Promise.resolve().then(()=>loadProjectImage(path)).then(data=>{
+            if(body._source!==source || !body.contains(figure) || data.mimeType!=='image/svg+xml')return;
+            const svg=new TextDecoder().decode(Uint8Array.from(atob(data.data),c=>c.charCodeAt(0)));
+            const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
+            if(doc.querySelector('parsererror') || doc.documentElement.localName!=='svg')throw new Error('Invalid SVG');
+            const clean=DOMPurify.sanitize(svg,{USE_PROFILES:{svg:true,svgFilters:true},FORBID_TAGS:['foreignObject','script','style','image','use','animate','animateMotion','animateTransform','set'],FORBID_ATTR:['href','xlink:href','style']});
+            const img=document.createElement('img');img.alt=path;img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(clean);img.style.cssText='display:block;max-width:100%;height:auto;max-height:640px;margin:auto';figure.prepend(img);
+          }).catch(()=>{if(body.contains(figure))caption.textContent=path+'（预览不可用）';});
+        }
+      }
       for(const table of body.querySelectorAll('table')){const wrapper=document.createElement('div');wrapper.className='agent-markdown-table';table.replaceWith(wrapper);wrapper.append(table);}
     }catch(_){body.textContent=source;}
   }

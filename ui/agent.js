@@ -602,6 +602,15 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
       node.hidden=false;
     }
   }
+  function projectSvgImageLoader(){
+    const projectId=agent.detail.session?.projectId,sessionId=agent.detail.session?.id,epoch=agent.identityEpoch;
+    if(!projectId)return null;
+    return async path=>{
+      const data=await invoke('agent_project_browse',{projectId,path,action:'image'});
+      if(epoch!==agent.identityEpoch || projectId!==agent.detail.session?.projectId || sessionId!==agent.detail.session?.id)throw new Error('会话已切换');
+      return data;
+    };
+  }
   function renderConversation(){
   function presentationSegments(entry){
     const p=entry.modelMetadata?.presentation,content=entry.content||'';
@@ -615,7 +624,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     for(const body of message.querySelectorAll('.agent-message-body')){
       const start=body.dataset.segmentStart,end=body.dataset.segmentEnd;
       const text=start===undefined?entry.content:(entry.content||'').slice(Number(start),end===undefined?undefined:Number(end));
-      window.keeperMarkdown.render(body,text,entry.role==='assistant');
+      window.keeperMarkdown.render(body,text,entry.role==='assistant',projectSvgImageLoader());
     }
   }
 
@@ -764,7 +773,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
           }
           for(const run of runs)if(!placed.has(run.id))flow.append(runCard(run,toolOpen));
           message.append(flow);refreshMessageBodies(message,entry);
-        }else{body=element('div','agent-message-body');window.keeperMarkdown.render(body,entry.content,entry.role==='assistant');body.hidden=entry.role==='user' && !entry.content?.trim();message.append(body);}
+        }else{body=element('div','agent-message-body');window.keeperMarkdown.render(body,entry.content,entry.role==='assistant',projectSvgImageLoader());body.hidden=entry.role==='user' && !entry.content?.trim();message.append(body);}
         if(entry.role==='assistant'){
           const task=agent.detail.tasks?.find(t=>t.responseId===entry.id);
           const effectivePlan=responsePlan(entry,agent.detail.runs.filter(r=>r.responseId===entry.id));
