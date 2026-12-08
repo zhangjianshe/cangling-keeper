@@ -56,10 +56,15 @@ pub(crate) fn set(store: &Store, session: &str, args: &Value) -> Result<(), Stri
         )
         .map_err(|e| e.to_string())?;
     if busy {
+        let waiting: bool = store.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_model_pending p JOIN agent_runs r ON r.session_id=p.session_id AND r.response_id=p.message_id WHERE p.session_id=?1 AND p.stop_requested=0 AND r.status='pending_approval')",
+            [session], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if mode != "full" || !waiting {
         return Err("请先停止生成或等待当前任务结束，再修改安全模式。".into());
+        }
     }
-    let changed = store
-        .conn
+    let tx=store.conn.unchecked_transaction().map_err(|e|e.to_string())?;
+    let changed = tx
         .execute(
             "UPDATE agent_sessions SET security_mode=?2 WHERE id=?1",
             rusqlite::params![session, mode],
@@ -68,6 +73,10 @@ pub(crate) fn set(store: &Store, session: &str, args: &Value) -> Result<(), Stri
     if changed != 1 {
         return Err("会话不存在".into());
     }
+    if busy {
+        tx.execute("UPDATE agent_tasks SET security_mode='full' WHERE session_id=?1 AND response_id IN (SELECT message_id FROM agent_model_pending WHERE session_id=?1)",[session]).map_err(|e|e.to_string())?;
+    }
+    tx.commit().map_err(|e|e.to_string())?;
     Ok(())
 }
 pub(crate) fn auto_approve(mode: &str, tool: &str) -> bool {
@@ -96,6 +105,32 @@ pub(crate) fn audit(mode: &str, tool: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn full_access_upgrade_only_while_waiting_and_explicitly_confirmed() {
+        let store=Store {conn:rusqlite::Connection::open_in_memory().unwrap()};
+        store.conn.execute_batch("CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,security_mode TEXT);
+        CREATE TABLE agent_tasks(session_id TEXT,response_id TEXT,security_mode TEXT);
+        CREATE TABLE agent_model_pending(session_id TEXT,message_id TEXT,stop_requested INTEGER);
+        CREATE TABLE agent_runs(session_id TEXT,response_id TEXT,status TEXT);
+        INSERT INTO agent_sessions VALUES('s','ask');
+        INSERT INTO agent_tasks VALUES('s','reply','ask'),('s','old','ask');
+        INSERT INTO agent_model_pending VALUES('s','reply',0);
+        INSERT INTO agent_runs VALUES('s','old','pending_approval');").unwrap();
+        let full=json!({"mode":"full","confirmFullAccess":true});
+        assert!(set(&store,"s",&full).is_err());
+        store.conn.execute("INSERT INTO agent_runs VALUES('s','reply','pending_approval')",[]).unwrap();
+        assert!(set(&store,"s",&json!({"mode":"full"})).is_err());
+        assert!(set(&store,"s",&json!({"mode":"auto"})).is_err());
+        store.conn.execute("UPDATE agent_model_pending SET stop_requested=1",[]).unwrap();
+        assert!(set(&store,"s",&full).is_err());
+        store.conn.execute("UPDATE agent_model_pending SET stop_requested=0",[]).unwrap();
+        set(&store,"s",&full).unwrap();
+        assert_eq!(mode(&store,"s"),"full");
+        let modes:Vec<String>=store.conn.prepare("SELECT security_mode FROM agent_tasks ORDER BY response_id").unwrap().query_map([],|r|r.get(0)).unwrap().collect::<Result<_,_>>().unwrap();
+        assert_eq!(modes,vec!["ask","full"]);
+        let status:String=store.conn.query_row("SELECT status FROM agent_runs WHERE response_id='reply'",[],|r|r.get(0)).unwrap();
+        assert_eq!(status,"pending_approval"); // Existing review/hash validation remains required.
+    }
     #[test]
     fn policy_fails_closed() {
         for mode in ["ask", "garbage", ""] {

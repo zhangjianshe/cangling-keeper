@@ -456,6 +456,7 @@ pub(crate) async fn dispatch(
                 _=>crate::agent_attachments::delete(&store,&args),
             }
         }
+        "agent_running_sessions" => {let store=core.store.lock().map_err(|e|e.to_string())?;Ok(json!(crate::agent_history::running_sessions(&store)?))}
         "agent_sessions" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_history::list(&store,&args)}
         "agent_archive_session" | "agent_delete_session" | "agent_restore_session" | "agent_purge_session" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_history::mutate(&store,command,&args)}
         "agent_cis_usage" => crate::cis_models::call(&core,reqwest::Method::GET,if args["all"]==true {"/admin/usage"} else {"/usage"},None).await,

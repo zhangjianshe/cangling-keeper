@@ -11,6 +11,25 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   window.keeperThreadNav=window.createKeeperThreadNav?.();
   const statusNames = {running:'正在执行',pending_approval:'等待确认',succeeded:'已完成',failed:'执行失败',rejected:'已取消',interrupted:'执行中断',stopped:'已停止',approved:'已确认'};
   function element(tag, cls, text) { const node=document.createElement(tag); if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node; }
+  function copyMessageButton(content){
+    const button=element('button','agent-edit-message agent-copy-message');button.type='button';
+    button.title='复制消息';button.setAttribute('aria-label','复制消息');
+    button.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="13" height="13" rx="3"/><rect x="3" y="8" width="13" height="13" rx="3"/></svg>';
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{
+        const text=String(content ?? '');
+        if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+        else{
+          const active=document.activeElement,input=element('textarea');input.value=text;input.setAttribute('readonly','');input.style.cssText='position:fixed;left:-10000px;top:0';document.body.append(input);input.select();
+          try{if(!document.execCommand('copy'))throw new Error('复制失败');}finally{input.remove();active?.focus();}
+        }
+        notice('已复制消息');
+      }catch(_){notice('复制失败，请手动选择消息复制');}
+      finally{button.disabled=false;}
+    };
+    return button;
+  }
   function relativeMessageTime(timestamp,now=Date.now()){
     const seconds=Math.max(0,Math.floor((now-timestamp)/1000));
     if(seconds<60)return '刚刚';
@@ -22,13 +41,32 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   function notice(message='') {clearTimeout(noticeTimer);const box=$('#agent-notice');box.textContent=message;box.hidden=!message;if(message)noticeTimer=setTimeout(()=>{box.hidden=true;box.textContent='';},5000);}
   function sessionStorageKey(){return 'keeper-agent-session:'+(agent.ownerKey || 'guest');}
   function titleFor(tool) {return ({update_plan:'更新任务计划',list_directory:'列出项目目录',read_file:'读取项目文件',load_skill:'加载技能',read_skill_file:'读取技能资源',search_files:'搜索项目文件',write_file:'写入项目文件',apply_patch:'应用文件补丁',run_tests:'运行项目测试',run_command:'执行本机命令'})[tool] || agent.tools.find(item=>item.name===tool)?.title || tool;}
+  let runningSnapshot={epoch:null,ids:new Set()},runningRefresh=false;
+  function updateSessionRunningIcon(row){
+    const id=row.dataset.sessionId;
+    const running=runningSnapshot.epoch===agent.identityEpoch && runningSnapshot.ids.has(id);
+    let icon=row.querySelector('.agent-session-running');
+    if(!running){icon?.remove();return;}
+    if(!icon){icon=element('span','agent-session-running');icon.setAttribute('role','img');icon.setAttribute('aria-label','任务运行中');icon.title='任务运行中（含等待审批）';row.querySelector('.agent-session').after(icon);}
+  }
+  async function refreshRunningSessions(){
+    if(runningRefresh || document.hidden)return;
+    const epoch=agent.identityEpoch;runningRefresh=true;
+    try{const ids=await invoke('agent_running_sessions');if(epoch!==agent.identityEpoch)return;runningSnapshot={epoch,ids:new Set(ids)};for(const row of document.querySelectorAll('.agent-session-row[data-session-id]'))updateSessionRunningIcon(row);}
+    catch(_){/* Keep the last known state during a transient connection failure. */}
+    finally{runningRefresh=false;}
+  }
+  setInterval(refreshRunningSessions,3000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshRunningSessions();});
+  window.__KEEPER__.event.listen('agent-task-update',()=>refreshRunningSessions());
+  window.__KEEPER__.event.listen('agent-tool-update',()=>refreshRunningSessions());
   function sessionRow(session){
-    const row=element('div','agent-session-row');
+    const row=element('div','agent-session-row');row.dataset.sessionId=session.id;
     const button=element('button','agent-session'+(session.id===agent.selected?' active':''),session.title);button.type='button';
     button.title=(agent.projects.find(p=>p.id===session.projectId)?.name || '')+' · '+session.title;
     button.setAttribute('aria-current',String(session.id===agent.selected));
     button.onclick=async()=>{if(await select(session.id,true))showConversation(true);};
-    row.append(button);agent.history?.decorateRow(row,session);return row;
+    row.append(button);updateSessionRunningIcon(row);agent.history?.decorateRow(row,session);return row;
   }
   function renderSessions(){
     const scroller=$('.agent-navigation-sections'),scrollTop=scroller?.scrollTop;const list=$('#agent-sessions'),pinned=$('#agent-pinned');list.replaceChildren();pinned.replaceChildren();
@@ -150,7 +188,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     finally{button.disabled=false;}
   };
   async function bootstrap() {
-    const epoch=agent.identityEpoch || 0,data=await invoke('agent_bootstrap');if(epoch!==(agent.identityEpoch || 0))return;agent.ownerKey=data.accountKey || 'guest';agent.projects=data.projects;agent.sessions=data.sessions;agent.history?.acceptBootstrap(data);
+    const epoch=agent.identityEpoch || 0,data=await invoke('agent_bootstrap');if(epoch!==(agent.identityEpoch || 0))return;agent.ownerKey=data.accountKey || 'guest';agent.projects=data.projects;agent.sessions=data.sessions;agent.history?.acceptBootstrap(data);refreshRunningSessions();
     renderProjects();renderModel(data.model);agent.tools=data.tools;agent.hosts=data.hosts;
     renderSessions();renderTools();
   }
@@ -819,7 +857,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
           regenerate.onclick=()=>regenerateReply(entry.id);
           const footer=element('div','agent-reply-actions');
           if(entry.role==='assistant')footer.append(regenerate);
-          else{const timestamp=Number(entry.displayCreatedAt ?? entry.createdAt);if(Number.isFinite(timestamp) && timestamp>0){const time=element('time','agent-message-time',relativeMessageTime(timestamp));time.dataset.time=String(timestamp);time.dateTime=new Date(timestamp).toISOString();time.title=new Date(timestamp).toLocaleString();footer.append(time);}const edit=element('button','agent-edit-message','✎ 编辑');edit.type='button';edit.disabled=!!agent.detail.modelPending;edit.onclick=()=>{agent.editing={session:agent.selected,id:entry.id,content:entry.content};renderConversation();$('#agent-messages .agent-message-edit textarea')?.focus();};footer.append(edit);}
+          else{const timestamp=Number(entry.displayCreatedAt ?? entry.createdAt);if(Number.isFinite(timestamp) && timestamp>0){const time=element('time','agent-message-time',relativeMessageTime(timestamp));time.dataset.time=String(timestamp);time.dateTime=new Date(timestamp).toISOString();time.title=new Date(timestamp).toLocaleString();footer.append(time);}const edit=element('button','agent-edit-message');edit.type='button';edit.title='编辑消息';edit.setAttribute('aria-label','编辑消息');edit.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.83 2.83 0 0 0-4-4L4 15Z"/></svg>';edit.disabled=!!agent.detail.modelPending;edit.onclick=()=>{agent.editing={session:agent.selected,id:entry.id,content:entry.content};renderConversation();$('#agent-messages .agent-message-edit textarea')?.focus();};footer.append(copyMessageButton(entry.content),edit);}
           if(entry.role==='user' && agent.editing?.session===agent.selected && agent.editing.id===entry.id)footer.hidden=true;
           const group=entry.replyGroup;
           if(group && group.versionIds.length>1){
@@ -875,7 +913,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     renderConversation();
   });
   async function reviewAgentTool(run,approved){
-    if(agent.detail.stopRequested || agent.stopping || agent.reviewing?.has(run.id))return;
+    if(agent.detail.stopRequested || agent.stopping || agent.changingSecurity || agent.reviewing?.has(run.id))return;
     const session=agent.selected;agent.reviewing ||= new Set();agent.reviewing.add(run.id);
     for(const button of $('#agent-messages').querySelectorAll('[data-review-run="'+run.id+'"] button'))button.disabled=true;
     try{await invoke('agent_review_tool',{sessionId:session,runId:run.id,reviewHash:run.review.hash,approved});if(agent.selected===session)await select(session);}
@@ -890,17 +928,34 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     const runs=readonly?[]:(agent.detail.runs || []).filter(r=>r.status==='pending_approval');
     if(!runs.length){dock?.remove();return;}
     if(!dock){dock=element('section','agent-approval-dock');dock.id='agent-approval-dock';dock.setAttribute('aria-label','待批准操作');compose.prepend(dock);}
-    const signature=JSON.stringify([agent.selected,agent.identityEpoch,runs.map(r=>[r.id,r.review?.hash,agent.reviewing?.has(r.id)]),agent.stopping,agent.detail.stopRequested]);
+    const signature=JSON.stringify([agent.selected,agent.identityEpoch,runs.map(r=>[r.id,r.review?.hash,agent.reviewing?.has(r.id)]),agent.stopping,agent.detail.stopRequested,agent.changingSecurity,agent.detail.securityMode]);
     if(dock.dataset.signature===signature)return;dock.dataset.signature=signature;dock.replaceChildren();
     const header=element('div','agent-approval-dock-header');header.append(element('strong','','等待批准 · '+runs.length+' 项'));
+    const full=element('button','btn','完全授权');full.type='button';full.title='切换本会话为 Full Access，并批准当前等待的本机工具操作';
+    full.disabled=!!agent.changingSecurity || !!agent.stopping || !!agent.detail.stopRequested || runs.some(r=>!r.responseId || !r.review?.hash) || runs.some(r=>agent.reviewing?.has(r.id));
+    full.onclick=async()=>{
+      if(agent.changingSecurity)return;
+      const session=agent.selected,epoch=agent.identityEpoch,pending=runs.map(r=>({id:r.id,hash:r.review.hash}));
+      agent.changingSecurity=true;full.disabled=true;renderApprovalDock();
+      try{
+        if(!await confirmFullAccess() || session!==agent.selected || epoch!==agent.identityEpoch)return;
+        await invoke('agent_security_mode',{sessionId:session,mode:'full',confirmFullAccess:true});
+        for(const run of pending){
+          if(session!==agent.selected || epoch!==agent.identityEpoch)break;
+          await invoke('agent_review_tool',{sessionId:session,runId:run.id,reviewHash:run.hash,approved:true});
+        }
+        if(session===agent.selected && epoch===agent.identityEpoch){await select(session);notice('已切换为 Full Access');}
+      }catch(error){notice(String(error));}
+      finally{agent.changingSecurity=false;if(session===agent.selected)renderApprovalDock();}
+    };
     const sound=element('button','btn','');sound.type='button';
     const muted=()=>{try{return localStorage.getItem('keeper-approval-muted')==='true';}catch{return false;}};
     const soundLabel=()=>{sound.textContent=muted()?'提示音：关':'提示音：开';sound.setAttribute('aria-pressed',String(!muted()));};soundLabel();
     sound.onclick=()=>{try{localStorage.setItem('keeper-approval-muted',String(!muted()));}catch{}soundLabel();if(!muted())approvalTone();};header.append(sound);dock.append(header);
     for(const run of runs){
-      const item=element('div','agent-approval-dock-item'),card=runCard(run);card.open=false;
+      const item=element('div','agent-approval-dock-item'),card=runCard(run,undefined,true);card.open=false;
       const actions=card.querySelector('.agent-review-actions,.agent-run-actions');
-      if(actions){actions.dataset.reviewRun=run.id;for(const b of actions.querySelectorAll('button')){b.disabled=!!agent.reviewing?.has(run.id) || !!agent.stopping || !!agent.detail.stopRequested;const click=b.onclick;b.onclick=()=>{for(const button of actions.querySelectorAll('button'))button.disabled=true;click?.();};}}
+      if(actions){if(run===runs[0])actions.prepend(full);actions.dataset.reviewRun=run.id;for(const b of actions.querySelectorAll('button')){if(b===full)continue;b.disabled=!!agent.reviewing?.has(run.id) || !!agent.changingSecurity || !!agent.stopping || !!agent.detail.stopRequested;const click=b.onclick;b.onclick=()=>{for(const button of actions.querySelectorAll('button'))button.disabled=true;click?.();};}}
       item.append(card);if(actions)item.append(actions);dock.append(item);
       const key='keeper-approval-notified:'+run.id;agent.approvalNotified ||= new Set();
       let seen=agent.approvalNotified.has(run.id);try{seen ||= sessionStorage.getItem(key)==='1';}catch{}
@@ -927,7 +982,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     if(run.tool==='list_directory')return path==='.agents' || path==='.agents/skills' || path.startsWith('.agents/skills/');
     return run.tool==='read_file' && path.startsWith('.agents/skills/');
   }
-  function runCard(run,openStates){
+  function runCard(run,openStates,showApprovalActions=false){
     const card=element('details','agent-run agent-compact-run'+(run.responseId?' agent-model-tool':''));card.dataset.runId=run.id;card.open=run.status==='pending_approval' || openStates?.get(run.id) || false;
     const header=element('summary','agent-run-summary');
     const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','1.7');icon.setAttribute('stroke-linecap','round');icon.setAttribute('stroke-linejoin','round');icon.setAttribute('aria-hidden','true');icon.classList.add('agent-run-icon');
@@ -968,7 +1023,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
         card.append(element('p','agent-command-scope',run.review.scope));
       }else if(run.review?.kind==='mcp'){card.append(element('div','agent-review-path','MCP 服务：'+run.review.server+' · '+(run.review.method?'操作：':'工具：')+run.review.tool),element('pre','agent-command-preview',JSON.stringify([run.review.command,...(run.review.launchArgs || [])],null,2)),element('pre','agent-tool-arguments',JSON.stringify(run.review.args,null,2)));}
       else card.append(element('pre','agent-tool-arguments',JSON.stringify(run.arguments,null,2)));
-      if(run.status==='pending_approval' && run.review?.hash){
+      if(showApprovalActions && run.status==='pending_approval' && run.review?.hash){
         const actions=element('div','agent-review-actions');actions.dataset.reviewRun=run.id;
         for(const [approved,label] of [[false,'拒绝'],[true,['command','mcp'].includes(run.review.kind)?'确认执行':'确认写入']]){
           const button=element('button',approved?'approve':'',label);button.type='button';button.disabled=!!agent.reviewing?.has(run.id) || !!agent.detail.stopRequested;
@@ -985,7 +1040,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
       card.append(element('pre','',`${target.username || ''}@${target.hostname || ''}:${target.port || 22}\n\n${run.arguments.command || ''}`));
     }
     if(agent.runExperience)agent.runExperience.decorate(card,run);else if(run.output)card.append(element('pre','',run.output));
-    if(run.status==='pending_approval'){
+    if(showApprovalActions && run.status==='pending_approval'){
       const actions=element('div','agent-run-actions');
       for(const [approved,label] of [[false,'取消'],[true,'确认执行此命令']]){
         const button=element('button',approved?'approve':'',label);button.type='button';

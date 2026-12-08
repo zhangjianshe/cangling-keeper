@@ -806,3 +806,18 @@
 @keyframes agent-mic-ripple{0%{transform:scale(1);opacity:.5}80%,100%{transform:scale(1.35);opacity:0}}
 @keyframes agent-mic-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
 @media(prefers-reduced-motion:reduce){.agent-speech-input.is-recording::after{display:none}.agent-speech-input.is-recording svg{animation:none}}
+
+
+.agent-approval-dock .agent-review-actions,.agent-approval-dock .agent-run-actions{display:flex;justify-content:flex-start;align-items:center;gap:8px;flex-wrap:nowrap;overflow-x:auto}
+.agent-approval-dock .agent-review-actions>button,.agent-approval-dock .agent-run-actions>button{flex:none;white-space:nowrap}
+
+/* Message actions share the compact icon treatment of the message toolbar. */
+.agent-message.user .agent-edit-message{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border-radius:12px;color:#8b8b8b;flex:none}
+.agent-message.user .agent-edit-message:hover:not(:disabled){background:#ededed;color:#666}
+.agent-message.user .agent-edit-message:focus-visible{outline:2px solid #9a9aa7;outline-offset:2px;background:#ededed}
+.agent-message.user .agent-edit-message svg{display:block;width:18px;height:18px}
+.agent-message.user .agent-message-time{color:#929292;margin-right:4px}
+
+.agent-session-running{display:inline-block;flex:none;width:12px;height:12px;margin:0 6px;border:2px solid #dbe5f4;border-top-color:#527ec4;border-radius:50%;animation:agent-session-spin .9s linear infinite}
+@keyframes agent-session-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.agent-session-running{animation:none}}

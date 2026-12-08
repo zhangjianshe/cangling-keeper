@@ -43,6 +43,12 @@ pub(crate) fn info(store: &Store, session: &str) -> Result<Value, String> {
     sql(store.conn.query_row("SELECT id,title,updated_at,project_id,pinned,archived_at,deleted_at FROM agent_sessions WHERE id=?1 AND owner_key=?2 AND NOT EXISTS(SELECT 1 FROM agent_project_trash t WHERE t.project_id=agent_sessions.project_id)",params![session,owner],from_row).optional())?
         .ok_or_else(||"会话不存在或不属于当前账号".into())
 }
+/// Lightweight account-scoped status snapshot; does not reload conversation lists.
+pub(crate) fn running_sessions(store: &Store) -> Result<Vec<String>, String> {
+    let owner=crate::agent_account::owner(store)?;
+    let mut q=sql(store.conn.prepare("SELECT s.id FROM agent_sessions s WHERE s.owner_key=?1 AND s.archived_at=0 AND s.deleted_at=0 AND NOT EXISTS(SELECT 1 FROM agent_project_trash t WHERE t.project_id=s.project_id) AND (EXISTS(SELECT 1 FROM agent_model_pending p WHERE p.session_id=s.id) OR EXISTS(SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.status IN ('running','approved','pending_approval'))) ORDER BY s.id"))?;
+    sql(q.query_map([owner],|r|r.get(0)))?.map(sql).collect()
+}
 pub(crate) fn require_active(store: &Store, session: &str) -> Result<(), String> {
     let value = info(store, session)?;
     if value["deletedAt"].as_i64().unwrap_or(0) > 0 {
@@ -286,6 +292,18 @@ mod tests {
     }
     fn add(store: &Store, id: &str, owner: &str) {
         store.conn.execute("INSERT INTO agent_sessions(id,title,updated_at,project_id,pinned,owner_key) VALUES (?1,?1,100,'general',0,?2)",params![id,owner]).unwrap();
+    }
+    #[test]
+    fn running_status_tracks_parallel_sessions_and_filters_owners() {
+        let store=store();
+        for id in ["a","b","idle","archived"] {add(&store,id,"guest");}
+        add(&store,"private","other");
+        store.conn.execute_batch("INSERT INTO agent_model_pending VALUES('a','reply-a'),('b','reply-b'),('private','private-reply'),('archived','old'); UPDATE agent_sessions SET archived_at=1 WHERE id='archived'; INSERT INTO agent_runs VALUES('tool','idle','succeeded');").unwrap();
+        assert_eq!(running_sessions(&store).unwrap(),vec!["a","b"]);
+        store.conn.execute_batch("DELETE FROM agent_model_pending WHERE session_id='a'; INSERT INTO agent_runs VALUES('waiting','idle','pending_approval');").unwrap();
+        assert_eq!(running_sessions(&store).unwrap(),vec!["b","idle"]);
+        store.conn.execute_batch("DELETE FROM agent_model_pending; UPDATE agent_runs SET status='succeeded';").unwrap();
+        assert!(running_sessions(&store).unwrap().is_empty());
     }
     #[test]
     fn keyset_handles_ties_and_keeps_owners_separate() {
