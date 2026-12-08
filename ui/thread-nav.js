@@ -3,7 +3,7 @@
   'use strict';
   window.createKeeperThreadNav=()=>{
     const timeline=document.querySelector('#agent-timeline'),messages=document.querySelector('#agent-messages'),toggle=document.querySelector('#thread-directory-toggle'),directory=document.querySelector('#thread-directory'),search=document.querySelector('#thread-search'),list=document.querySelector('#thread-directory-list'),rail=document.querySelector('#thread-rail'),preview=document.querySelector('#thread-preview');
-    let key=null,items=[],positions=[],active=null,restorePending=false,previous=null,following=true,saveTimer=null,frame=null,flashTimer=null,previewOwner=null,signature='';
+    let key=null,items=[],positions=[],active=null,restorePending=false,previous=null,following=true,saveTimer=null,frame=null,flashTimer=null,previewOwner=null,signature='',readingAnchor=null;
     const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
     const storageKey=(account,session)=>session?'keeper-reading:v1:'+encodeURIComponent(account || 'guest')+':'+encodeURIComponent(session):null;
     const clip=(value,max=180)=>Array.from(String(value || '').replace(/\s+/g,' ').trim()).slice(0,max).join('');
@@ -64,7 +64,7 @@
       toggle.disabled=!items.length;toggle.textContent='会话'+(items.length?' '+items.length:'');rail.hidden=items.length<2;
       if(restorePending && items.length){let saved=null;try{saved=JSON.parse(localStorage.getItem(key));}catch{}if(!restore(saved))timeline.scrollTop=timeline.scrollHeight;restorePending=false;}
       else if(previous && !following)restore(previous);
-      previous=null;active=null;markCurrent();
+      previous=null;following=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<90;readingAnchor=snapshot();active=null;markCurrent();
       if(previewOwner && !preview.hidden){const item=items.find(i=>i.root===previewOwner.dataset.threadRoot);if(item)showPreview(item,previewOwner);}
     }
     function begin({account,session}){
@@ -72,7 +72,17 @@
       if(next!==key){save();key=next;items=[];positions=[];signature='';active=null;restorePending=!!key;previous=null;closeDirectory();hidePreview();search.value='';}
       else{previous=snapshot();following=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<90;}
     }
-    timeline.addEventListener('scroll',()=>{if(frame!==null)cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{frame=null;markCurrent();});clearTimeout(saveTimer);saveTimer=setTimeout(save,150);hidePreview();},{passive:true});
+    timeline.addEventListener('scroll',()=>{following=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<90;readingAnchor=snapshot();if(frame!==null)cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{frame=null;markCurrent();});clearTimeout(saveTimer);saveTimer=setTimeout(save,150);hidePreview();},{passive:true});
+    // Images decode after the token update. Follow the bottom only while the reader
+    // is already there; otherwise preserve the current message-relative anchor.
+    function settleLayout(){
+      if(!key || restorePending)return;
+      if(following)timeline.scrollTop=timeline.scrollHeight;
+      else if(readingAnchor)restore({...readingAnchor,bottom:false});
+      readingAnchor=snapshot();markCurrent();
+    }
+    if(typeof ResizeObserver==='function')new ResizeObserver(settleLayout).observe(messages);
+    messages.addEventListener('load',event=>{if(event.target.tagName==='IMG')settleLayout();},true);
     window.addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});window.addEventListener('resize',()=>{hidePreview();markCurrent();});
     toggle.onclick=()=>{if(directory.hidden){directory.hidden=false;toggle.setAttribute('aria-expanded','true');search.focus();}else closeDirectory(true);};search.oninput=renderDirectory;
     directory.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeDirectory(true);}else if(event.key==='ArrowDown' && event.target===search){event.preventDefault();list.querySelector('button')?.focus();}};

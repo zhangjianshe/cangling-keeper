@@ -86,40 +86,61 @@
     if(previous)pre.scrollLeft=previous.node.querySelector('pre')?.scrollLeft || 0;
     wrapper._codeSnapshot={source,language,node:wrapper};return wrapper;
   }
+  // Patch sanitized markup in place so streaming tokens do not reload existing images.
+  function reconcile(parent,next){
+    let current=parent.firstChild;
+    for(const incoming of Array.from(next.childNodes)){
+      if(current===incoming){current=current.nextSibling;continue;}
+      if(incoming._codeSnapshot || incoming.dataset?.projectImage){parent.insertBefore(incoming,current);continue;}
+      if(current && !current._codeSnapshot && !current.dataset?.projectImage && current.nodeType===incoming.nodeType && current.nodeName===incoming.nodeName){
+        if(current.nodeType===Node.TEXT_NODE){current.nodeValue=incoming.nodeValue;}
+        else if(current.nodeType===Node.ELEMENT_NODE){
+          for(const attr of Array.from(current.attributes))if(!incoming.hasAttribute(attr.name))current.removeAttribute(attr.name);
+          for(const attr of Array.from(incoming.attributes))if(current.getAttribute(attr.name)!==attr.value)current.setAttribute(attr.name,attr.value);
+          reconcile(current,incoming);
+        }
+        current=current.nextSibling;
+      }else parent.insertBefore(incoming,current);
+    }
+    while(current){const next=current.nextSibling;current.remove();current=next;}
+  }
   function render(body,source,markdown=true,loadProjectImage=null){
     if(body._source===source && body._markdown===markdown)return;
     body._source=source;body._markdown=markdown;
     body.classList.toggle('agent-markdown',markdown);
     if(!markdown){body.textContent=source;return;}
     const previous=Array.from(body.querySelectorAll('.agent-code-block')).map(node=>node._codeSnapshot);
+    const figures=new Map(Array.from(body.querySelectorAll('figure[data-project-image]')).map(node=>[node.dataset.projectImage,node]));
     const expanded=Array.from(body.querySelectorAll('details')).map(node=>({title:node.querySelector('summary')?.textContent,open:node.open}));
     try{
       math=[];
-      body.innerHTML=DOMPurify.sanitize(parser.parse(source),{ALLOWED_TAGS:allowedTags,ALLOWED_ATTR:['href','title','class','start','align','open','src','alt'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false});
-      for(const img of body.querySelectorAll('img')){img.style.cssText='max-width:100%;height:auto';img.loading='lazy';}
-      for(const link of body.querySelectorAll('a')){
+      const stage=document.createElement('div');
+      stage.innerHTML=DOMPurify.sanitize(parser.parse(source),{ALLOWED_TAGS:allowedTags,ALLOWED_ATTR:['href','title','class','start','align','open','src','alt'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false});
+      for(const img of stage.querySelectorAll('img')){img.style.cssText='max-width:100%;height:auto';img.loading='lazy';}
+      for(const link of stage.querySelectorAll('a')){
         const href=link.getAttribute('href') || '';
         try{if(!['http:','https:','mailto:'].includes(new URL(href,location.href).protocol))link.removeAttribute('href');}catch(_){link.removeAttribute('href');}
         link.target='_blank';link.rel='noopener noreferrer';
       }
-      Array.from(body.querySelectorAll('pre')).forEach((pre,index)=>{const block=codeBlock(pre,previous[index]);if(block!==pre){pre.replaceWith(block);if(block._pre){block.append(block._pre);delete block._pre;}}});
-      for(const slot of body.querySelectorAll('[class^="agent-math-slot-"]')){
+      Array.from(stage.querySelectorAll('pre')).forEach((pre,index)=>{const block=codeBlock(pre,previous[index]);if(block!==pre){pre.replaceWith(block);if(block._pre){block.append(block._pre);delete block._pre;}}});
+      for(const slot of stage.querySelectorAll('[class^="agent-math-slot-"]')){
         const index=Number(slot.className.slice('agent-math-slot-'.length)),formula=math[index];if(!formula)continue;
         slot.className=formula.display?'agent-math-block':'agent-math-inline';
         katex.render(formula.text,slot,{displayMode:formula.display,throwOnError:false,trust:false,maxExpand:1000,maxSize:20,strict:'ignore',macros:{}});
       }
-      Array.from(body.querySelectorAll('details')).forEach((node,index)=>{if(expanded[index]?.title===node.querySelector('summary')?.textContent)node.open=expanded[index].open;});
+      Array.from(stage.querySelectorAll('details')).forEach((node,index)=>{if(expanded[index]?.title===node.querySelector('summary')?.textContent)node.open=expanded[index].open;});
       if(loadProjectImage){
         const paths=new Set();
-        for(const ref of body.querySelectorAll('code,a')){
+        for(const ref of stage.querySelectorAll('code,a')){
           if(ref.closest('pre'))continue;
           const path=(ref.tagName==='A'?ref.getAttribute('href'):ref.textContent) || '';
           if(/^resources\/(?:[\p{L}\p{N}_. -]+\/)*[\p{L}\p{N}_. -]+\.svg$/iu.test(path) && !path.split('/').some(p=>p==='.'||p==='..'))paths.add(path);
         }
         for(const path of Array.from(paths).slice(0,8)){
-          const figure=document.createElement('figure'),caption=document.createElement('figcaption');caption.textContent=path;figure.append(caption);body.append(figure);
+          const existing=figures.get(path);if(existing){stage.append(existing);continue;}
+          const figure=document.createElement('figure'),caption=document.createElement('figcaption');figure.dataset.projectImage=path;caption.textContent=path;figure.append(caption);stage.append(figure);
           Promise.resolve().then(()=>loadProjectImage(path)).then(data=>{
-            if(body._source!==source || !body.contains(figure) || data.mimeType!=='image/svg+xml')return;
+            if(!body.contains(figure) || data.mimeType!=='image/svg+xml')return;
             const svg=new TextDecoder().decode(Uint8Array.from(atob(data.data),c=>c.charCodeAt(0)));
             const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
             if(doc.querySelector('parsererror') || doc.documentElement.localName!=='svg')throw new Error('Invalid SVG');
@@ -128,7 +149,8 @@
           }).catch(()=>{if(body.contains(figure))caption.textContent=path+'（预览不可用）';});
         }
       }
-      for(const table of body.querySelectorAll('table')){const wrapper=document.createElement('div');wrapper.className='agent-markdown-table';table.replaceWith(wrapper);wrapper.append(table);}
+      for(const table of stage.querySelectorAll('table')){const wrapper=document.createElement('div');wrapper.className='agent-markdown-table';table.replaceWith(wrapper);wrapper.append(table);}
+      reconcile(body,stage);
     }catch(_){body.textContent=source;}
   }
   window.keeperMarkdown={render};

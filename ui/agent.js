@@ -673,10 +673,21 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     const follow=timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<90;
     const draft=container.querySelector('.agent-run-form');
     const toolOpen=new Map([...container.querySelectorAll('.agent-compact-run')].map(node=>[node.dataset.runId,node.open]));
-    const signature=JSON.stringify([agent.selected,agent.detail.modelPending,agent.detail.streamingMessageId,agent.detail.messages.map(m=>[m.id,m.role,m.modelMetadata?{...m.modelMetadata,presentation:m.modelMetadata.presentation?{...m.modelMetadata.presentation,sequence:0}:undefined}:null,m.attachments]),agent.detail.replyGroups,agent.detail.runs,agent.detail.tasks,agent.editing?.session===agent.selected?agent.editing.id:null]);
+    const signature=JSON.stringify([agent.identityEpoch,agent.ownerKey,agent.selected,agent.detail.modelPending,agent.detail.streamingMessageId,agent.detail.messages.map(m=>[m.id,m.role,m.modelMetadata?{...m.modelMetadata,presentation:m.modelMetadata.presentation?{...m.modelMetadata.presentation,sequence:0}:undefined}:null,m.attachments]),agent.detail.replyGroups,agent.detail.runs,agent.detail.tasks,agent.editing?.session===agent.selected?agent.editing.id:null]);
     if(!draft && container.dataset.signature===signature){
       for(const entry of agent.detail.messages){const message=container.querySelector('[data-message-id="'+entry.id+'"]');if(message)refreshMessageBodies(message,entry);}
       renderPending(container);if(follow)timeline.scrollTop=timeline.scrollHeight;window.keeperThreadNav?.update({messages:visibleMessages(),detail:agent.detail});return;
+    }
+    const bodyScope=JSON.stringify([agent.identityEpoch,agent.ownerKey,agent.selected,agent.detail.session?.projectId]);
+    const previousBodies=new Map();
+    if(container.dataset.bodyScope===bodyScope)for(const message of container.querySelectorAll('[data-message-id]')){
+      previousBodies.set(message.dataset.messageId,new Map(Array.from(message.querySelectorAll('.agent-message-body')).map(body=>[body.dataset.segmentStart ?? 'whole',body])));
+    }
+    container.dataset.bodyScope=bodyScope;
+    function messageBody(entry,start,kind){
+      const body=previousBodies.get(entry.id)?.get(start===undefined?'whole':String(start)) || element('div');
+      body.className='agent-message-body'+(kind?' agent-'+kind:'')+(body._markdown?' agent-markdown':'');delete body.dataset.segmentStart;delete body.dataset.segmentEnd;body.removeAttribute('aria-label');
+      return body;
     }
     container.dataset.signature=signature;container.replaceChildren();
     $('#agent-welcome').hidden=agent.detail.messages.length>0 || agent.detail.runs.length>0;
@@ -806,12 +817,12 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
             const segment=segments[i],end=segments[i+1]?.start;
             // Keep any earlier recorded tools visible when a corrected draft was withdrawn.
             for(const run of runs.filter(r=>Number(r.step)<segment.step&&!placed.has(r.id))){flow.append(runCard(run,toolOpen));placed.add(run.id);}
-            body=element('div','agent-message-body agent-'+segment.kind);body.dataset.segmentStart=String(segment.start);if(end!==undefined)body.dataset.segmentEnd=String(end);body.setAttribute('aria-label',segment.kind==='final'?'最终答复':'执行说明');flow.append(body);
+            body=messageBody(entry,segment.start,segment.kind);body.dataset.segmentStart=String(segment.start);if(end!==undefined)body.dataset.segmentEnd=String(end);body.setAttribute('aria-label',segment.kind==='final'?'最终答复':'执行说明');flow.append(body);
             for(const run of runs.filter(r=>Number(r.step)===segment.step&&!placed.has(r.id))){flow.append(runCard(run,toolOpen));placed.add(run.id);}
           }
           for(const run of runs)if(!placed.has(run.id))flow.append(runCard(run,toolOpen));
           message.append(flow);refreshMessageBodies(message,entry);
-        }else{body=element('div','agent-message-body');window.keeperMarkdown.render(body,entry.content,entry.role==='assistant',projectSvgImageLoader());body.hidden=entry.role==='user' && !entry.content?.trim();message.append(body);}
+        }else{body=messageBody(entry);window.keeperMarkdown.render(body,entry.content,entry.role==='assistant',projectSvgImageLoader());body.hidden=entry.role==='user' && !entry.content?.trim();message.append(body);}
         if(entry.role==='assistant'){
           const task=agent.detail.tasks?.find(t=>t.responseId===entry.id);
           const effectivePlan=responsePlan(entry,agent.detail.runs.filter(r=>r.responseId===entry.id));
@@ -1118,7 +1129,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     const name=login.loggedIn?(nickname || username || '已登录'):'未登录';
     $('#agent-display-name').textContent=name;$('#agent-display-name').title=name;
     $('#agent-username').textContent=username;$('#agent-username').title=username;
-    $('#agent-username').hidden=!login.loggedIn || !nickname || nickname===username;
+    $('#agent-username').hidden=!login.loggedIn || !username;
     const avatar=$('#agent-avatar'),fallback=login.loggedIn?Array.from(name).slice(0,2).join('').toUpperCase():'灵';
     avatar.replaceChildren(document.createTextNode(fallback));
     if(login.loggedIn && typeof login.avatar==='string' && login.avatar.trim()){

@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const {JSDOM}=require('jsdom');
-const dom=new JSDOM('<!doctype html><body><aside><div class="agent-navigation-sections"></div></aside><main id="agent-main"><button id="agent-session-title"></button><p id="agent-notice"></p><textarea id="agent-input"></textarea></main></body>',{runScripts:'outside-only',url:'http://localhost:4301'});
+const dom=new JSDOM('<!doctype html><body><aside><div class="agent-sidebar-toggle-row"></div><div class="agent-navigation-sections"></div></aside><main id="agent-main"><button id="agent-session-title"></button><p id="agent-notice"></p><textarea id="agent-input"></textarea></main></body>',{runScripts:'outside-only',url:'http://localhost:4301'});
 const context=dom.getInternalVMContext(),document=dom.window.document;
 const clone=value=>JSON.parse(JSON.stringify(value)),calls=[],jumps=[];
 const agent={identityEpoch:0,ownerKey:'alice',projects:[{id:'p',name:'Test project',directory:'/tmp/fixture'}],project:'p',sessions:[],selected:null,detail:{messages:[],runs:[]}};
