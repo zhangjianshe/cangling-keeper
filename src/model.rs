@@ -495,7 +495,8 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
                 if round==max_rounds{return Err(crate::agent_runtime::termination_error(core,response_id,"unsupported_verification_claim",reason.into()));}
                 reporting_edit=true;
                 messages.push(json!({"role":"assistant","content":turn.content}));
-                messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":format!("系统文案校验（不是用户新授权）：{reason}。只依据现有执行记录修正最终文字；不调用工具、不重跑测试、不重新请求已拒绝操作、不修改产物。说明已运行用例数量及未独立度量的覆盖范围。只报告有明确来源的全量数量；不要把预览数量当总量。")}));
+                let detail=if reason.contains("平均值"){ "只修正平均值及单位，保持简洁，不添加测试或覆盖率说明。" }else{ "说明已运行用例数量及未独立度量的覆盖范围。只报告有明确来源的全量数量；不要把预览数量当总量。" };
+                messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":format!("系统文案校验（不是用户新授权）：{reason}。只依据现有执行记录修正最终文字；不调用工具、不重跑测试、不重新请求已拒绝操作、不修改产物。{detail}")}));
                 continue;
             }
             if let Some(last)=presentation["segments"].as_array_mut().unwrap().last_mut(){last["kind"]=json!("final");}

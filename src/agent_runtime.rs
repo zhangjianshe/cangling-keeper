@@ -258,6 +258,11 @@ pub(crate) async fn execute(
     if let Err(error)=allowed{return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink.as_ref());}
     let plan_allowed={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_plan_policy::guard(&store.conn,session,response,&call.name,&parsed.as_ref().cloned().unwrap_or(Value::Null))};
     if let Err(error)=plan_allowed{return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink.as_ref());}
+    let discovered={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_capabilities::guard_call(&store,session,response,&call.name)};
+    if let Err(error)=discovered{
+        let recovery=if call.name.starts_with("mcp_"){let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_capabilities::recover_unknown_tool(&store,session,response)}else{Value::Null};
+        return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true,"capabilitySuggestions":recovery})),false,sink.as_ref());
+    }
     if call.name=="search_capabilities" {
         let result={let store=core.store.lock().map_err(|e|e.to_string())?;parsed.as_ref().map_err(|_|"能力搜索参数无效".to_string()).and_then(|args|crate::agent_capabilities::search(&store,session,response,args))};
         return finish_result(&core,session,response,&run,call,result,false,sink.as_ref());
@@ -577,6 +582,11 @@ async fn execute_mcp(core:&AppState,session:&str,response:&str,run:&str,call:&To
     let args=match parsed {Ok(v) if v.is_object() && v.to_string().len()<=16384=>v,_=>return finish_result(core,session,response,run,call,Err("MCP 参数必须是有效对象且不超过 16 KiB".into()),false,sink)};
     let resolved={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_mcp::resolve_for(&store,session,&call.name).map(|(server,tool)|{let mode=store.conn.query_row("SELECT security_mode FROM agent_tasks WHERE response_id=?1",[response],|r|r.get::<_,String>(0)).unwrap_or_else(|_|"ask".into());(server,tool,mode)})};
     let (server,tool,mode)=match resolved {Ok(v)=>v,Err(e)=>return finish_result(core,session,response,run,call,Err(e),false,sink)};
+    let public_data=server["plugin"]["cisManaged"]==true && server["plugin"]["cisServiceId"]=="cis-public-data";
+    if public_data && tool["name"]=="query_data"{
+        let valid={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_capabilities::guard_public_years(&store,session,response,&args)};
+        if let Err(error)=valid{return finish_result(core,session,response,run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink);}
+    }
     if tool.get("kind").is_some(){if let Err(error)=crate::agent_mcp_content::params(&tool,&args){return finish_result(core,session,response,run,call,Err(error),false,sink);}}
     let automatic=mode=="full";
     let title=if tool.get("kind").is_some(){tool.get("title").unwrap_or(&tool["name"])}else{&tool["name"]};
@@ -596,7 +606,7 @@ async fn execute_mcp(core:&AppState,session:&str,response:&str,run:&str,call:&To
     if !unchanged{return finish_result(core,session,response,run,call,Err("MCP 服务配置已变更，未执行。".into()),false,sink);}
     phase(core,session,response,"tool",step,sink)?;persist_run(core,session,response,run,"running","已确认，正在调用 MCP 工具…",sink)?;
     let result=tokio::select!{biased;_=&mut *cancel=>{persist_run(core,session,response,run,"stopped","已请求停止 MCP 工具；外部操作的结果需要核实。",sink)?;return Ok(None)},_ = tokio::time::sleep_until(*deadline)=>{persist_run(core,session,response,run,"failed","MCP 工具超过任务时限；外部操作的结果需要核实。",sink)?;return Err("Agent 已达到执行时限".into())},result=crate::agent_mcp::call(core,session,&server,&tool,&args)=>result};
-    let result=result.and_then(|mut value|{
+    let mut result=result.and_then(|mut value|{
         let images=value.as_object_mut().and_then(|o|o.remove("keeperImageData")).and_then(|v|v.as_array().cloned()).unwrap_or_default();
         if !images.is_empty(){
             let store=core.store.lock().map_err(|e|e.to_string())?;
@@ -608,6 +618,8 @@ async fn execute_mcp(core:&AppState,session:&str,response:&str,run:&str,call:&To
             tx.commit().map_err(|e|e.to_string())?;
         }Ok(value)
     });
+    if public_data && tool["name"]=="query_data"{if let Ok(value)=&mut result{let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_capabilities::annotate_public_missing(&store,session,response,value)?;crate::agent_capabilities::annotate_public_mean(&store,session,response,value)?;}}
+    if public_data && tool["name"]=="search_datasets"{if let Ok(value)=&mut result{let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_capabilities::observe_public_years(&store,session,response,value)?;crate::agent_capabilities::annotate_public_catalog(&store,session,response,&args,value)?;}}
     finish_result(core,session,response,run,call,result,false,sink)
 }
 fn finish_result(

@@ -608,6 +608,10 @@ impl Drop for Lease {
         }
     }
 }
+fn validate_tool_text(text:&str)->Result<(),String>{
+    if text.len()>1024*1024{return Err("MCP 工具文本超过1 MiB采集上限，请缩小查询范围".into());}
+    Ok(())
+}
 pub(crate) async fn call(
     core: &crate::AppState,
     session: &str,
@@ -643,7 +647,7 @@ pub(crate) async fn call(
         let images=crate::agent_mcp_images::extract(&method,&response)?;
         if native.is_some(){let mut value=crate::agent_mcp_content::normalize(&method,response)?;if !images.is_empty(){crate::agent_mcp_images::mark_placeholders(&mut value);}value["keeperImageData"]=json!(images);return Ok(Ok(value));}
         let text=response["content"].as_array().ok_or("MCP 工具结果无效")?.iter().filter_map(|x|if x["type"]=="text"{x["text"].as_str()}else{None}).collect::<Vec<_>>().join("\n");
-        if text.len()>40000{return Err("MCP 工具结果过大".to_owned());}
+        validate_tool_text(&text)?;
         Ok(if response["isError"]==true{Err(format!("MCP 工具错误：{text}"))}else{Ok(json!({"output":text,"keeperImageData":images}))})
     }).await.map_err(|_|"MCP 工具执行超时；外部操作结果需核实，不要自动重试".to_owned())??;
     // Recheck identity and exact configuration before retaining a live connection.
@@ -779,5 +783,15 @@ mod pool_tests {
         assert_eq!(pool.state.lock().unwrap().active.len(), 1);
         drop(new);
         assert!(pool.state.lock().unwrap().active.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod bounded_text_tests {
+    use super::*;
+    #[test]fn accepts_large_catalogs_for_existing_result_spooling_but_bounds_input(){
+        assert!(validate_tool_text(&"中文指标".repeat(10000)).is_ok());
+        assert!(validate_tool_text(&"x".repeat(1024*1024)).is_ok());
+        assert!(validate_tool_text(&"x".repeat(1024*1024+1)).is_err());
     }
 }

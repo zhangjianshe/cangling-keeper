@@ -58,6 +58,23 @@ pub(crate) fn breakdown(messages:&[Value],tools:&[Value])->Value{
 
 /// Conservative wording check, not a semantic proof of coverage or completion.
 pub(crate) fn reporting_risk(text:&str,messages:&[Value])->Option<&'static str>{
+    if ["平均值","均值","average","mean"].iter().any(|v|text.to_lowercase().contains(v)) && !text.contains("万亿元"){
+        let normalized=text.replace([',','，',' ','\n','*','`'],"");
+        for message in messages.iter().rev().filter(|m|m["role"]=="tool"){
+            let Ok(value)=serde_json::from_str::<Value>(message["content"].as_str().unwrap_or("")) else{continue};
+            if value["computedStatistics"]["verified"]!=true{continue;}
+            let expected=value["computedStatistics"]["mean"].as_str().map(str::to_owned).or_else(||value["computedStatistics"]["mean"].as_f64().map(|mean|format!("{mean:.6}").trim_end_matches('0').trim_end_matches('.').to_owned()));
+            if let Some(expected)=expected{
+                let present=normalized.match_indices(&expected).any(|(i,_)|{
+                    let before=normalized[..i].chars().next_back();let after=normalized[i+expected.len()..].chars().next();
+                    !before.is_some_and(|c|c.is_ascii_digit()||c=='.') && !after.is_some_and(|c|c.is_ascii_digit()||c=='.')
+                });
+                if !present{return Some("平均值与本轮computedStatistics程序校验不一致；必须使用该工具结果中的mean及原单位，只修正数字，不重新查询或运行命令。");}
+                break;
+            }
+        }
+    }
+
     let clauses=text.split(['。','；','\n','，']).filter(|line|!line.trim_start().starts_with(['>','`'])).map(|line|line.replace([' ','*','`'],"")).filter(|line|!["不能","尚未","未独立","不代表","没有","未证明","未度量","notall"].iter().any(|n|line.to_lowercase().contains(n))).collect::<Vec<_>>();
     let coverage=clauses.iter().any(|flat|["测试已覆盖所有需求","测试覆盖全部需求","测试结果已验证全部验收","所有验收需求均已通过真实测试","所有需求均已通过测试验证","所有需求都已通过测试验证"].iter().any(|s|flat.contains(s)));
     if coverage{return Some("测试结果只能证明已运行用例，尚无独立的全部需求覆盖证明");}
@@ -77,6 +94,12 @@ pub(crate) fn reporting_risk(text:&str,messages:&[Value])->Option<&'static str>{
 #[cfg(test)]mod tests{
  use super::*;
  fn tool(v:Value)->Value{json!({"role":"tool","tool_call_id":"x","content":v.to_string()})}
+    #[test]fn arithmetic_claims_use_returned_program_evidence(){
+        let messages=vec![json!({"role":"tool","content":json!({"computedStatistics":{"verified":true,"mean":1290413.9}}).to_string()})];
+        assert!(reporting_risk("五年平均值为1,290,213.9亿元",&messages).is_some());
+        assert!(reporting_risk("五年平均值为1,290,413.9亿元",&messages).is_none());
+        assert!(reporting_risk("平均值为1290413.99亿元",&messages).is_some());
+    }
  #[test]fn duplicate_projection_keeps_latest_and_canonical_source(){
   let v=json!({"path":"a","sha256":"v1","startLine":1,"text":"body".repeat(200),"keeperResult":{"status":"succeeded"}});let original=vec![tool(v.clone()),tool(v)];let (out,n)=project_history(&original);assert_eq!(n,1);assert!(out[0]["content"].as_str().unwrap().contains("historyBodyOmitted"));assert!(out[1]["content"].as_str().unwrap().contains("body"));assert!(original[0]["content"].as_str().unwrap().contains("body"));
  }

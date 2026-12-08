@@ -148,8 +148,8 @@ fn artifact_projection(tool:&str,value:&Value)->Value {
     if let Some(o)=reference.as_object_mut(){o.remove("fields");o.remove("notice");if let Some(bytes)=o.remove("bytes"){o.insert("snapshotJsonBytes".into(),bytes);}if let Some(args)=o.get_mut("readArgs").and_then(Value::as_object_mut){args.remove("expectedSha256");args.insert("maxChars".into(),json!(2048));}}
     let mut out=json!({"resultArtifact":reference,"detailsOmitted":true,"contentIsData":true});
     // Keep factual execution and recovery fields independent of bulky payloads.
-    for key in ["error","notExecuted","applied","unchanged","path","sha256","previousSha256","bytes","created","exitCode","timedOut","stopped","outputTruncated","captureTruncated","artifactError","stdoutOmittedBytes","stderrOmittedBytes","testId","testLogs","testLogError","verificationScope","keeperResult","hasMore","nextRead","nextList","requestedRangeComplete","startLine","startColumn","returnedLines","totalLines","sourceFileBytes","sourceStreamBytes","partialFailure","failedFiles","completedFiles","requestedFiles","deferred","deferredReason","mcpImages","testFingerprint","reused","executed"] {
-        if let Some(v)=value.get(key){out[key]=if matches!(key,"path"|"sha256"|"previousSha256"|"nextRead"|"nextList"|"deferred") && matches!(tool,"read_file"|"read_files"|"search_files"|"list_directory"|"write_file"|"apply_patch"){v.clone()}else{bounded(v,2048)};}
+    for key in ["computedStatistics","datasetSummary","catalogNotice","missingDataNotice","observedAnnualCandidates","capabilitySuggestions","error","notExecuted","applied","unchanged","path","sha256","previousSha256","bytes","created","exitCode","timedOut","stopped","outputTruncated","captureTruncated","artifactError","stdoutOmittedBytes","stderrOmittedBytes","testId","testLogs","testLogError","verificationScope","keeperResult","hasMore","nextRead","nextList","requestedRangeComplete","startLine","startColumn","returnedLines","totalLines","sourceFileBytes","sourceStreamBytes","partialFailure","failedFiles","completedFiles","requestedFiles","deferred","deferredReason","mcpImages","testFingerprint","reused","executed"] {
+        if let Some(v)=value.get(key){out[key]=if matches!(key,"datasetSummary"|"observedAnnualCandidates"){v.as_array().map(|a|json!(a.iter().take(8).map(|r|bounded(r,512)).collect::<Vec<_>>())).unwrap_or_else(||bounded(v,2048))}else if matches!(key,"path"|"sha256"|"previousSha256"|"nextRead"|"nextList"|"deferred") && matches!(tool,"read_file"|"read_files"|"search_files"|"list_directory"|"write_file"|"apply_patch"){v.clone()}else{bounded(v,2048)};}
     }
     if matches!(tool,"run_command"|"run_tests") && value["testSummary"].is_object(){
         let mut summary=value["testSummary"].clone();let already_partial=summary["diagnosticsPartial"]==true;
@@ -252,4 +252,17 @@ pub(crate) fn read_reuse(tool:&str,result:&mut Value,history:&[(String,Value)]) 
   let mut changed=row(3);changed["sha256"]=json!("v2");read_reuse("read_file",&mut changed,&history);
   assert!(changed.get("readReuse").is_none());
  }
+}
+
+#[cfg(test)]
+mod catalog_projection_tests{
+    use super::*;
+    #[test]fn compact_catalog_and_missing_data_guidance_survive_artifact_projection(){
+        let id="0123456789abcdef0123456789abcdef";
+        let value=json!({"output":"大结果".repeat(20000),"resultArtifact":{"resultId":"fixture","readArgs":{}},"datasetSummary":[{"datasetId":id,"rootId":id,"indicatorId":id,"name":"国内生产总值（亿元）","frequency":"YY"}],"missingDataNotice":"缺失不代表未发布"});
+        let projected=for_model("mcp_fixture",&value);
+        assert_eq!(projected["datasetSummary"][0]["rootId"],id);
+        assert_eq!(projected["missingDataNotice"],"缺失不代表未发布");
+        assert!(projected.to_string().len()<8192);
+    }
 }

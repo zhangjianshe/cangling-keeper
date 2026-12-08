@@ -118,6 +118,8 @@ pub(crate) fn unsupported_claim(text: &str, evidence: &Value) -> bool {
     let supported = evidence["calls"].as_array().is_some_and(|calls| calls.iter().any(|c|
         c["status"] == "succeeded" && !matches!(c["tool"].as_str(), Some("load_skill" | "load_tool_group" | "search_capabilities" | "update_plan" | "expand_task_scope"))));
     if supported { return false; }
+    let succeeded=|name:&str|evidence["calls"].as_array().is_some_and(|calls|calls.iter().any(|c|c["status"]=="succeeded" && c["tool"]==name));
+    let skill_loaded=succeeded("load_skill");let discovered=succeeded("search_capabilities");
     let mut fenced = false;
     for line in text.lines() {
         if line.trim_start().starts_with("```") { fenced = !fenced; continue; }
@@ -125,7 +127,15 @@ pub(crate) fn unsupported_claim(text: &str, evidence: &Value) -> bool {
         for clause in line.split(['。', '！', '？', ';', '；', '\n']) {
             let clause = clause.to_lowercase().replace("**", "");
             if ["未执行", "尚未", "没有执行", "没有查询", "未查询", "无法核实", "不能确认", "不能声称", "不要", "不得", "例如", "示例", "如果", "假设", "i have not", "i haven't", "did not", "cannot verify", "for example"].iter().any(|v| clause.contains(v)) { continue; }
-            if ["已查询", "查询了", "检索了", "已检索", "查询都返回", "查询返回空", "检索结果为空", "已执行", "执行了命令", "已运行", "已写入", "已创建", "已保存", "已删除", "已加载", "已部署", "已安装", "测试已通过", "测试通过了", "i searched", "i queried", "i executed", "i ran ", "i created", "i saved", "i deleted", "i loaded", "i deployed", "i have searched", "i have created"].iter().any(|v| clause.contains(v)) { return true; }
+            let guidance_only=!["图层","影像","建筑","部署","安装","测试通过","gdp","网页","国家统计局"].iter().any(|v|clause.contains(v));
+            let skill_claim=skill_loaded && guidance_only && ["技能","skill","system:","account:","earth-workbench"].iter().any(|v|clause.contains(v));
+            let discovery_claim=discovered && guidance_only && ["能力","工具目录","技能目录","技能","skill"].iter().any(|v|clause.contains(v));
+            for marker in ["已查询", "查询了", "检索了", "已检索", "查询都返回", "查询返回空", "检索结果为空", "已执行", "执行了命令", "已运行", "已写入", "已创建", "已保存", "已删除", "已加载", "已部署", "已安装", "测试已通过", "测试通过了", "i searched", "i queried", "i executed", "i ran ", "i created", "i saved", "i deleted", "i loaded", "i deployed", "i have searched", "i have created"]{
+                if !clause.contains(marker){continue;}
+                if skill_claim && matches!(marker,"已加载"|"i loaded"){continue;}
+                if discovery_claim && matches!(marker,"已查询"|"查询了"|"检索了"|"已检索"|"i searched"|"i queried"|"i have searched"){continue;}
+                return true;
+            }
         }
     }
     false
@@ -140,6 +150,14 @@ pub(crate) fn record_validation(conn: &Connection, session: &str, response: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn skill_and_discovery_claims_do_not_claim_business_execution(){
+        let e=json!({"calls":[{"tool":"load_skill","status":"succeeded"},{"tool":"search_capabilities","status":"succeeded"}]});
+        assert!(!unsupported_claim("已检索技能目录；已加载技能 system:earth-workbench。",&e));
+        assert!(unsupported_claim("已加载地球图层。",&e));
+        assert!(unsupported_claim("已查询全国GDP。",&e));
+        assert!(unsupported_claim("已加载技能并已部署服务。",&e));
+        assert!(unsupported_claim("已加载技能。",&json!({"calls":[]})));
+    }
     #[test] fn completed_summary_is_scoped_and_survives_inheritance_without_rewriting_audit(){
         let c=Connection::open_in_memory().unwrap();c.execute_batch("CREATE TABLE agent_runs(id TEXT,tool TEXT,status TEXT,session_id TEXT,response_id TEXT,created_at INTEGER,output TEXT); CREATE TABLE agent_messages(id TEXT,session_id TEXT,model_metadata TEXT);").unwrap();
         let original=json!({"plan":[{"step":"实现","status":"completed"},{"step":"总结交付成果与测试结果","status":"in_progress"}]});
