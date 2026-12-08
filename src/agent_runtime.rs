@@ -258,6 +258,10 @@ pub(crate) async fn execute(
     if let Err(error)=allowed{return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink.as_ref());}
     let plan_allowed={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_plan_policy::guard(&store.conn,session,response,&call.name,&parsed.as_ref().cloned().unwrap_or(Value::Null))};
     if let Err(error)=plan_allowed{return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink.as_ref());}
+    if call.name=="search_capabilities" {
+        let result={let store=core.store.lock().map_err(|e|e.to_string())?;parsed.as_ref().map_err(|_|"能力搜索参数无效".to_string()).and_then(|args|crate::agent_capabilities::search(&store,session,response,args))};
+        return finish_result(&core,session,response,&run,call,result,false,sink.as_ref());
+    }
     if call.name=="read_tool_result" {
         let result={let store=core.store.lock().map_err(|e|e.to_string())?;parsed.as_ref().map_err(|_|"结果读取参数无效".to_string()).and_then(|args|crate::agent_result_store::read(&store,session,args))};
         return finish_result(&core,session,response,&run,call,result,false,sink.as_ref());

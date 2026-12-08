@@ -14,6 +14,9 @@ pub(crate) fn load_group(s:&Store,session:&str,response:&str,args:&Value)->Resul
 }
 pub(crate) fn select_tools(s:&Store,response:&str,tools:&mut Vec<Value>)->Result<(),String>{
     let loaded:bool=s.conn.query_row("SELECT COALESCE(json_extract(model_metadata,'$.earthToolsLoaded'),0) FROM agent_messages WHERE id=?1",[response],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let raw:String=s.conn.query_row("SELECT model_metadata FROM agent_messages WHERE id=?1",[response],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let metadata:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;
+    crate::agent_capabilities::filter(&metadata,tools);
     if !loaded {tools.retain(|t|!t["function"]["name"].as_str().unwrap_or("").starts_with("earth_"));}
     Ok(())
 }

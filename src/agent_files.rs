@@ -45,6 +45,7 @@ pub(crate) fn title(name: &str) -> &str {
         "read_files" => "批量读取项目文件",
         "read_tool_result" => "读取已保存结果",
         "load_tool_group" => "加载工具定义",
+        "search_capabilities" => "发现相关工具与技能",
         "search_files" => "搜索项目文件",
         "load_skill" => "加载技能",
         "read_skill_file" => "读取技能资源",

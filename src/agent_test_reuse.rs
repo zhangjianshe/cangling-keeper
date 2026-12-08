@@ -139,7 +139,7 @@ pub(crate) fn reuse(
     {
         return None;
     }
-    let unsafe_work:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE session_id=?1 AND response_id=?2 AND rowid>(SELECT rowid FROM agent_runs WHERE id=?3) AND id<>?4 AND tool NOT IN ('read_file','read_files','read_tool_result','load_tool_group','list_directory','search_files','update_plan','write_file','apply_patch'))",rusqlite::params![session,response,previous,run],|r|r.get(0)).ok()?;
+    let unsafe_work:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE session_id=?1 AND response_id=?2 AND rowid>(SELECT rowid FROM agent_runs WHERE id=?3) AND id<>?4 AND tool NOT IN ('read_file','read_files','read_tool_result','load_tool_group','search_capabilities','list_directory','search_files','update_plan','write_file','apply_patch'))",rusqlite::params![session,response,previous,run],|r|r.get(0)).ok()?;
     if unsafe_work {
         return None;
     }

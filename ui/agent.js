@@ -40,7 +40,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   let noticeTimer;
   function notice(message='') {clearTimeout(noticeTimer);const box=$('#agent-notice');box.textContent=message;box.hidden=!message;if(message)noticeTimer=setTimeout(()=>{box.hidden=true;box.textContent='';},5000);}
   function sessionStorageKey(){return 'keeper-agent-session:'+(agent.ownerKey || 'guest');}
-  function titleFor(tool) {return ({update_plan:'更新任务计划',list_directory:'列出项目目录',read_file:'读取项目文件',load_skill:'加载技能',read_skill_file:'读取技能资源',search_files:'搜索项目文件',write_file:'写入项目文件',apply_patch:'应用文件补丁',run_tests:'运行项目测试',run_command:'执行本机命令'})[tool] || agent.tools.find(item=>item.name===tool)?.title || tool;}
+  function titleFor(tool) {return ({search_capabilities:'发现相关工具与技能',update_plan:'更新任务计划',list_directory:'列出项目目录',read_file:'读取项目文件',load_skill:'加载技能',read_skill_file:'读取技能资源',search_files:'搜索项目文件',write_file:'写入项目文件',apply_patch:'应用文件补丁',run_tests:'运行项目测试',run_command:'执行本机命令'})[tool] || agent.tools.find(item=>item.name===tool)?.title || tool;}
   let runningSnapshot={epoch:null,ids:new Set()},runningRefresh=false;
   function updateSessionRunningIcon(row){
     const id=row.dataset.sessionId;

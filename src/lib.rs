@@ -1,3 +1,4 @@
+mod agent_capabilities;
 mod agent_test_summary;
 mod agent_evidence;
 mod agent_task_focus;

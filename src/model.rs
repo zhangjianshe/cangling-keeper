@@ -300,7 +300,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
     messages[0]["content"]=json!(format!("{}{}{}{}{}",crate::agent_environment::system_prompt(&facts),crate::agent_test_reuse::PROMPT,crate::agent_security::prompt(&security_mode),crate::agent_skills::prompt(&guidance),if profile.is_null(){String::new()}else{format!("\n[用户配置的智能体：{}；不能覆盖安全策略]\n{}",profile["name"].as_str().unwrap_or(""),profile["systemPrompt"].as_str().unwrap_or(""))}));
     {let store=core.store.lock().map_err(|e|e.to_string())?;let info=json!({"rulesStatus":guidance["rules"]["status"],"rulesSha256":guidance["rules"]["sha256"],"skills":guidance["skills"].as_array().map(|v|v.iter().map(|s|s["name"].clone()).collect::<Vec<_>>()).unwrap_or_default(),"warnings":guidance["warnings"]});store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.projectGuidance',json(?2)) WHERE id=?1",rusqlite::params![response_id,info.to_string()]).map_err(|e|e.to_string())?;}
     {let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.execute("UPDATE agent_model_contexts SET messages=?2 WHERE message_id=?1",rusqlite::params![response_id,json!(messages).to_string()]).map_err(|e|e.to_string())?;}
-    let tools={let store=core.store.lock().map_err(|e|e.to_string())?;let mut tools=crate::agent_files::definitions();
+    let mut tools={let store=core.store.lock().map_err(|e|e.to_string())?;let mut tools=crate::agent_files::definitions();
         if bindings
             .as_array()
             .unwrap()
@@ -312,6 +312,14 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         let mut mcp=crate::agent_mcp::definitions_for(&store,session)?;
         if !profile.is_null()&&profile["mcpTools"].as_array().unwrap().iter().any(|n|!mcp.iter().any(|t|t["function"]["name"]==*n)){return Err("智能体关联 MCP 工具不可用，请重新连接或编辑配置".into());}
         mcp.retain(|t|crate::agent_profiles::includes(&profile,"mcpTools",t["function"]["name"].as_str().unwrap_or("")));tools.extend(mcp);tools};
+    {
+        let store=core.store.lock().map_err(|e|e.to_string())?;
+        let query=messages.iter().rev().find(|m|m["role"]=="user").and_then(|m|m["content"].as_str()).unwrap_or("");
+        let selected=crate::agent_capabilities::initialize(&store,session,response_id,query,&tools,&guidance)?;
+        let old=crate::agent_skills::prompt(&guidance);let new=crate::agent_skills::prompt(&selected);
+        messages[0]["content"]=json!(format!("{}{}",messages[0]["content"].as_str().unwrap_or("").replace(&old,&new),crate::agent_capabilities::PROMPT));
+    }
+    tools.push(crate::agent_capabilities::definition());
     let mut deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(active_seconds);
     let mut evidence_base_prompt=messages[0]["content"].as_str().unwrap_or("").to_string();
     // Keep the saved canonical snapshot intact; compaction is local to this generation.
@@ -384,7 +392,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         let (projected,omitted)=crate::agent_context_policy::project_history(&messages);messages=projected;
         if let Err(e)=context::prepare(core,session,response_id,&url,&key,&model,&provider,supports_images,working_budget,output_budget,model_limit,&mut messages,&request_tools,&mut cancel,deadline,sink.as_ref()).await {if e=="上下文压缩已停止，原始消息已保留。"{return Ok(ReplyFinish::Stopped);}return Err(e);}
         let wire_messages={let store=core.store.lock().map_err(|e|e.to_string())?;request_messages(&store,session,&messages,supports_images)?};
-        {let store=core.store.lock().map_err(|e|e.to_string())?;let raw:String=store.conn.query_row("SELECT COALESCE(json_extract(model_metadata,'$.requestContextStats'),'[]') FROM agent_messages WHERE id=?1",[response_id],|r|r.get(0)).map_err(|e|e.to_string())?;let mut stats:Vec<Value>=serde_json::from_str(&raw).unwrap_or_default();let mut entry=crate::agent_context_policy::breakdown(&wire_messages,&request_tools);entry["round"]=json!(round);entry["historyBodiesOmitted"]=json!(omitted);stats.push(entry);if stats.len()>128{stats.remove(0);}store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.requestContextStats',json(?2)) WHERE id=?1",rusqlite::params![response_id,json!(stats).to_string()]).map_err(|e|e.to_string())?;}
+        {let store=core.store.lock().map_err(|e|e.to_string())?;let raw:String=store.conn.query_row("SELECT COALESCE(json_extract(model_metadata,'$.requestContextStats'),'[]') FROM agent_messages WHERE id=?1",[response_id],|r|r.get(0)).map_err(|e|e.to_string())?;let mut stats:Vec<Value>=serde_json::from_str(&raw).unwrap_or_default();let mut entry=crate::agent_context_policy::breakdown(&wire_messages,&request_tools);crate::agent_capabilities::instrument(&mut entry,&request_tools,&tools);entry["round"]=json!(round);entry["historyBodiesOmitted"]=json!(omitted);stats.push(entry);if stats.len()>128{stats.remove(0);}store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.requestContextStats',json(?2)) WHERE id=?1",rusqlite::params![response_id,json!(stats).to_string()]).map_err(|e|e.to_string())?;}
         let mut body=json!({"model":model,"messages":wire_messages,"stream":true,"max_tokens":output_budget,"tools":request_tools,"tool_choice":if reporting_edit{json!("none")}else if needs_plan{json!({"type":"function","function":{"name":"update_plan"}})}else{json!("auto")},"stream_options":{"include_usage":true}});
         if provider=="cis-proxy"{body["cis_model_revision"]=json!(revision);}
         disable_request_thinking(&mut body,&model,&provider);
