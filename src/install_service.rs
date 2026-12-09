@@ -1,4 +1,4 @@
-//! Manual Linux systemd installation, kept separate from normal application startup.
+//! User-local installation and direct startup; legacy service removal remains explicit.
 pub(crate) fn handle() -> Option<Result<(), String>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("restart") {
@@ -17,41 +17,32 @@ pub(crate) fn handle() -> Option<Result<(), String>> {
 
 #[cfg(target_os = "linux")]
 fn install(args: &[String], uninstall: bool) -> Result<(), String> {
-    // The embedded installer validates options and generated units before any writes.
-    let script = if uninstall { include_str!("../scripts/uninstall-socket-activation.py") }
-        else { include_str!("../scripts/install-socket-activation.py") };
+    let legacy = uninstall && args.iter().any(|a| a == "--legacy-systemd");
+    let script = if legacy { include_str!("../scripts/uninstall-socket-activation.py") }
+        else { include_str!("../scripts/install-direct-linux.py") };
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let check = args.iter().any(|s| s == "--check" || s == "--help" || s == "-h");
-    if !check && unsafe { libc::geteuid() } != 0 {
-        return Err("需要管理员账户，请使用 sudo cangling-keeper install-service 或 sudo cangling-keeper uninstall-service".into());
-    }
-    // Preflight without elevation also rejects invalid options before asking for sudo.
-    if !check {
-        let status = std::process::Command::new("python3").arg("-c").arg(script)
-            .arg(&exe).args(args).arg("--check").status().map_err(|e| format!("需要 python3：{e}"))?;
-        if !status.success() { return Err("服务配置预检失败".into()); }
-    }
     let mut command = std::process::Command::new("python3");
     command.env("KEEPER_DESKTOP_ICON", include_str!("../ui/logo.svg"));
     command.env("KEEPER_DESKTOP_INSTALL_SCRIPT", include_str!("../scripts/install-desktop-linux.py"));
-    let status = command.arg("-c").arg(script).arg(exe).args(args).status()
-        .map_err(|e| format!("无法运行服务安装器：{e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("服务安装器退出：{status}")) }
+    command.arg("-c").arg(script).arg(exe).args(args.iter().filter(|a| !legacy || a.as_str() != "--legacy-systemd"));
+    if uninstall && !legacy { command.arg("--uninstall"); }
+    let status = command.status().map_err(|e| format!("无法运行安装器，需要 python3：{e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("安装器退出：{status}")) }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn install(_: &[String], _: bool) -> Result<(), String> {
-    Err("服务安装/卸载命令目前仅支持使用 systemd 的 Linux".into())
+    Err("安装/卸载命令目前仅支持 Linux 和 Windows".into())
 }
 
 #[cfg(target_os = "windows")]
 fn install(args: &[String], uninstall: bool) -> Result<(), String> {
     if args.iter().any(|s| s == "--help" || s == "-h") {
-        println!("install-service [--http-port 80] [--https-port 443] [--check]\nWindows：创建手动启动快捷方式，不注册 Windows 服务。");
+        println!("install-service [--http-port 7801] [--https-port PORT] [--check]\nWindows：创建用户桌面快捷方式并直接启动，不注册 Windows 服务。");
         return Ok(());
     }
-    let mut http: u16 = 80;
-    let mut https: u16 = 443;
+    let mut http: u16 = 7801;
+    let mut https: Option<u16> = None;
     let mut check = false;
     let mut i = 0;
     while i < args.len() {
@@ -61,24 +52,25 @@ fn install(args: &[String], uninstall: bool) -> Result<(), String> {
                 let name = &args[i]; i += 1;
                 let port = args.get(i).ok_or("缺少端口")?.parse::<u16>().map_err(|_| "无效端口")?;
                 if port == 0 { return Err("端口不能为 0".into()); }
-                if name == "--http-port" { http = port; } else { https = port; }
+                if name == "--http-port" { http = port; } else { https = Some(port); }
             },
             _ => return Err("未知参数".into()),
         }
         i += 1;
     }
-    if http == https { return Err("HTTP 和 HTTPS 端口不能相同".into()); }
-    if check { println!("Windows 手动启动快捷方式；HTTP {http}，HTTPS {https}，未修改系统。"); return Ok(()); }
+    if Some(http) == https { return Err("HTTP 和 HTTPS 端口不能相同".into()); }
+    if check { println!("Windows 手动启动快捷方式；HTTP {http}，HTTPS {https:?}，未修改系统。"); return Ok(()); }
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = executable.to_string_lossy().replace('\'', "''");
+    let arguments = match https { Some(port) => format!("--listen 127.0.0.1:{http} --https-listen 127.0.0.1:{port}"), None => format!("--listen 127.0.0.1:{http} --no-https") };
     let action = if uninstall {
         "if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path};Write-Output '快捷方式已移除，用户数据保留'".to_string()
     } else {
-        format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($path);$s.TargetPath='{exe}';$s.Arguments='--listen 127.0.0.1:{http} --https-listen 127.0.0.1:{https}';$s.WorkingDirectory=Split-Path -LiteralPath '{exe}';$s.IconLocation='{exe},0';$s.Description='Cangling Keeper';$s.Save();Write-Output '桌面快捷方式已安装（手动启动）'")
+        format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($path);$s.TargetPath='{exe}';$s.Arguments='{arguments}';$s.WorkingDirectory=Split-Path -LiteralPath '{exe}';$s.IconLocation='{exe},0';$s.Description='Cangling Keeper';$s.Save();Start-Process -FilePath '{exe}' -ArgumentList '{arguments}' -WorkingDirectory (Split-Path -LiteralPath '{exe}');Write-Output '桌面快捷方式已安装，应用已直接启动'")
     };
-    let script = format!("$ErrorActionPreference='Stop';if(-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){{Write-Error '需要管理员账户';exit 1}};$path=Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'cangling-keeper.lnk';{action}");
+    let script = format!("$ErrorActionPreference='Stop';$path=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'cangling-keeper.lnk';{action}");
     let result = std::process::Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",&script]).status().map_err(|e| e.to_string())?;
-    if result.success() { Ok(()) } else { Err("快捷方式安装/卸载失败，需要管理员账户".into()) }
+    if result.success() { Ok(()) } else { Err("快捷方式安装/卸载失败".into()) }
 }
 
 fn restart(args: &[String]) -> Result<(), String> {

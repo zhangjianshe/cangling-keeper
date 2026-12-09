@@ -828,131 +828,53 @@ Agent 的 `write_file` 支持可选 `createOnly: true`：同名文件已存在�
 
 ### 本机 HTTPS
 
-Keeper 同时提供 HTTP（默认 `127.0.0.1:80`）和 HTTPS（默认 `127.0.0.1:443`）。
-HTTPS 仅允许回环地址，可使用 `--https-listen 127.0.0.1:8443` 改端口；隔离测试可传 `--no-https`。
-443 不可用时记录错误并保留 HTTP 服务，不会静默宣称 HTTPS 启动成功。
+Keeper 默认直接监听 **`127.0.0.1:7801`**，不启用 HTTPS。
+可用 `--listen 127.0.0.1:7802` 修改 HTTP 地址，显式传入
+`--https-listen 127.0.0.1:8443` 启用 HTTPS；HTTPS 仅允许回环地址。
+无需 sudo、setcap 或 systemd 即可启动默认端口。
 
-签发：`./scripts/issue-local-https.sh ../root-ca`，在终端输入签发 CA 密码。
-证书 SAN 为 DNS `local.cangling.cn` 和 IP `127.0.0.1`，签发期限 3652 天。
-嵌入的是网站证书链和网站私钥，不包含 CA 私钥。所有安装副本共享网站密钥，
-只适用于回环服务，不能作为区分设备身份的凭证。本次重签的 Update CA 在 2038-11-26 到期，网站证书在 2036-11-25 到期。
-到期前需重新签发网站证书并更新程序。
-
-Linux 首次配置（编译完成后）：
-`sudo python3 scripts/configure-local-https-linux.py target/debug/cangling-keeper`
-仅授予绑定低端口能力，并在 `/etc/hosts` 映射本机域名；原 hosts 有备份。
-替换二进制会丢失文件 capability，更新后需重新授权。无需以 root 运行 Keeper。
-客户端需信任 Cangling Root CA。HTTP 和 HTTPS 的浏览器本地存储按来源隔离，
-首次切到 HTTPS 时需重新选择界面状态，服务端 SQLite 数据保持共享。
-
-### Linux 开发：由 systemd 托管 80/443
-
-一次性安装（不会启用开机或登录自启）：
+### 安装并直接启动
 
 ```bash
-sudo ./target/debug/cangling-keeper install-service
-# 自定义端口
-sudo ./target/debug/cangling-keeper install-service --http-port 8080 --https-port 8443
-# 仅预检，不申请管理员权限、不修改系统
-./target/debug/cangling-keeper install-service --http-port 8080 --https-port 8443 --check
+./cangling-keeper install-service
+# 自定义端口，HTTPS 可选
+./cangling-keeper install-service --http-port 7802 --https-port 8443
+# 仅检查，不修改文件或启动程序
+./cangling-keeper install-service --check
 ```
 
-命令默认使用 HTTP 80、HTTPS 443；端口范围为 1–65535，且两者不能相同。
-安装需要 Linux systemd、Python 3 和 sudo；普通用户直接安装或卸载会提示“需要管理员账户”，不会自动调用 sudo；请显式使用 sudo 执行。
-安装后不会自动启动或重启现有服务；修改端口后需手动重启服务，并更新访问地址。
-安装器创建两个仅监听回环地址的 socket，以及使用当前普通用户运行的系统服务；
-专用 Polkit 规则仅允许该用户启动、停止、重启这三个固定单元。
-Keeper 根据 `LISTEN_PID`、`LISTEN_FDS`、`LISTEN_FDNAMES` 接管监听器，校验名称和地址，
-设置 `CLOEXEC` 避免命令子进程继承监听器。没有激活环境时仍使用普通端口绑定。
+`install-service` 保留命令名称以兼容旧入口，现在不创建服务、socket 或 Polkit 规则，
+不启用开机自启。Linux 安装到 `~/.local/share/cangling-keeper/app/cangling-keeper`，
+命令链接在 `~/.local/bin/cangling-keeper`，桌面和应用菜单入口直接执行程序。
+安装完成即在后台启动并检查 HTTP 健康状态，日志在
+`~/.local/state/cangling-keeper/launcher.log`。Linux 需要 Python 3。
+如果使用 sudo，会降为发起 sudo 的普通用户安装和运行，不以 root 运行应用。
+Windows 在当前用户桌面创建快捷方式并直接启动，不注册 Windows SCM 服务。
 
 ```bash
-systemctl start cangling-keeper-local.service
-# 编译后无需重新 setcap；直接重启
-cargo build
-systemctl restart cangling-keeper-local.service
-systemctl stop cangling-keeper-local.service
-journalctl -u cangling-keeper-local.service -n 100
+# 也可以直接运行下载的程序
+./cangling-keeper
+# 默认打开 http://127.0.0.1:7801
+# 移除用户级快捷方式及命令入口，保留程序和全部用户数据
+cangling-keeper uninstall-service
 ```
 
-切换前应先停止旧的用户服务 `systemctl --user stop cangling-keeper-local.service`，
-避免两个服务争用端口。不要 enable 这些单元；手动启动服务会同时启动两个 socket。
-停止服务会连带停止 socket；页面“关闭服务”也会关闭 socket，避免后续请求重新唤醒服务。
-修改 CLI 监听地址时需要同步修改 socket 单元；Windows/macOS 不使用此 Linux 集成。
+### 从旧 systemd 安装迁移
 
-卸载系统服务（需要管理员账户；停止服务并删除两个 socket、服务单元及专用 Polkit 规则）：
+新安装不会自动停止正在运行的旧服务，避免中断任务。先完成或停止任务，再显式卸载旧单元：
 
 ```bash
-cangling-keeper uninstall-service --check  # 查看范围，不修改
-sudo cangling-keeper uninstall-service
+sudo ./cangling-keeper uninstall-service --legacy-systemd
+./cangling-keeper install-service
 ```
 
-卸载保留程序文件、证书、账户配置、项目和会话数据，也不会删除桌面快捷方式。
-原有托管启动器在卸载后不能启动服务；可重新 `install-service`，或使用普通高端口直接启动。
+旧服务卸载保留程序、证书、配置、项目和会话。已有 systemd socket 激活的接收和更新逻辑
+继续兼容旧安装，但新的 `install-service` 不再使用它。`restart` 和 CLI `update <binary>`
+仍仅适用于旧的 systemd 安装；直接启动模式使用页面更新或关闭后替换程序再启动。
+已有用户级程序正在运行时，安装器拒绝替换不同版本；关闭后重新安装会保留 `.previous` 备份。
 
-安装时同时创建桌面快捷方式：Linux 在发起 sudo 的用户桌面和应用菜单创建入口，
-点击后启动托管服务并打开指定 HTTP 端口，附带应用图标。
-Windows 的 `install-service` 必须在管理员终端运行，会在公共桌面创建 `.lnk`，
-带入 HTTP/HTTPS 端口参数直接启动 Keeper；目前不注册 Windows SCM 服务。
-Windows 的 `uninstall-service` 删除该公共快捷方式；Linux 卸载保留快捷方式以便重新安装。
-
-### Linux 程序安装目录与升级
-
-首次安装或从旧版迁移时，由管理员安装 root 所有的 systemd 单元、端口 socket
-和专用服务控制规则。`/opt/cangling-keeper` 保持 root 所有且不可由普通用户写入；
-程序位于 `/opt/cangling-keeper/app/cangling-keeper`，`app` 目录和程序属于安装用户，
-权限为 0755。旧 `/opt/cangling-keeper/cangling-keeper` 入口保留为兼容链接，
-`/usr/local/bin/cangling-keeper` 仍可使用。
-
-```bash
-# 仅首次安装/迁移或修改端口/系统配置需要管理员授权
-sudo ./target/release/cangling-keeper install-service --http-port 80 --https-port 443
-systemctl restart cangling-keeper-local.service
-
-# 日常从本地构建更新，无需 sudo
-cargo build --release --locked
-cangling-keeper update ./target/release/cangling-keeper
-
-# 只检查系统配置，不修改系统
-./target/release/cangling-keeper install-service --check
-# 卸载系统配置仍需管理员授权，保留程序和用户数据
-sudo cangling-keeper uninstall-service
-```
-
-日常更新会校验新程序的平台和运行探针，私有暂存目录位于 `app` 内。更新助手通过
-`systemd-run --user` 在独立用户服务中执行，因此不会随主服务的 `KillMode=control-group`
-一起终止。它先停止主服务，备份并原子替换程序，再由 systemd 启动主服务和两个 socket；
-用服务的实际 MainPID、版本和连续健康检查确认成功，启动失败则恢复原程序。
-当前用户需要有可用的 systemd 用户会话；无法启动助手时不会替换程序。
-浏览器中的下载更新也使用同一服务管理流程。普通独立运行和 Windows 保留原有更新路径。
-
-低端口始终由 root 所有的 socket 单元监听并传给普通用户服务；Keeper 程序没有绑定
-低端口的文件能力。专用 polkit 规则只允许安装用户控制这三个固定 Keeper 单元的
-start/stop/restart/reset-failed，不授予通用 sudo、修改系统单元或启动任意 root 服务的权限。
-安装不启用开机自启，不迁移或清空用户数据。系统配置和旧程序备份在
-`/var/backups/keeper-socket-日期时间/`；日常更新的旧程序保留在私有暂存目录中。
-
-验证（2026-11-28）：已迁移本机服务；普通用户通过安装后的 update 命令完成更新，并使用可通过探针但不能启动的 ELF 程序验证自动回滚。更新助手位于 user.slice 独立 cgroup；HTTP 80 与证书校验通过的 HTTPS 443 返回同一新 MainPID。程序及 app 目录为 satway 所有，安装父目录和 systemd 单元保留 root 所有，有效能力为零，会话、消息和项目记录数量保持不变。普通 sudo 仍需密码。Rust 292 项通过、1 项忽略，安装器迁移与卸载测试通过。
-
-#### 迁移前验证记录
-
-验证记录（2026-11-26）：Linux 编译、默认端口 systemd 预检、隔离安装和本机实际安装验收通过。
-重启后 `/proc/<PID>/exe` 确认为 `/opt/cangling-keeper/cangling-keeper`，工作目录为 `/opt/cangling-keeper`；
-程序由 root 所有、权限 0755，命令链接正确；服务以 satway 普通用户运行，有效能力为零。
-HTTP 80 与 HTTPS 443 返回同一进程，HTTPS 证书校验通过；桌面入口目标和启动脚本语法检查通过。
-服务与两个 socket 均为 static，未启用开机自启。Windows 快捷方式逻辑已在 Windows 10（192.168.3.208，James 管理员会话）实测：公共桌面 .lnk 创建、读取和删除通过，目标路径、工作目录、8080/8443 参数及 IconLocation 一致，现有 Keeper EXE 图标提取通过。测试入口已清理，未覆盖原有快捷方式。新版完整安装命令及非管理员执行尚未在 Windows 实机验证；
-本机交叉检查因缺少 MinGW C 编译器未完成。
-
-### 重启已安装服务
-
-```bash
-cangling-keeper restart
-# 尚未更新 /opt 中程序时，也可以从新编译的程序执行此命令
-./target/debug/cangling-keeper restart
-```
-
-仅支持 Linux systemd 服务，通过安装时的专用授权规则执行，无需 sudo。
-命令只重启服务，不复制构建产物；日常升级使用 `cangling-keeper update <新程序>`，无需 sudo。
-重启会中断当前连接和运行任务。Windows 尚未注册系统服务，因此不支持该命令。
+HTTPS 使用内置本机证书，客户端需信任 Cangling Root CA；HTTPS 与 HTTP 的浏览器存储按来源隔离，
+服务端用户数据目录不变。证书签发与低端口配置脚本保留供明确需要的旧部署使用。
 
 
 ## 长任务开发与阶段续跑

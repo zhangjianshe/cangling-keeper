@@ -23,6 +23,8 @@ tests=[
  ['node','scripts/test-history-backup-ui.cjs'],
  ['node','scripts/test-drafts-ui.cjs'],
  ['python3','scripts/test-install-socket-activation.py'],
+ ['python3','scripts/test-install-direct.py'],
+ ['python3','scripts/test-direct-start-http.py'],
  ['python3','scripts/test-project-management-http.py'],
  ['python3','scripts/test-project-purge-http.py'],
  ['python3','scripts/test-context-http.py'],

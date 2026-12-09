@@ -10,10 +10,14 @@ except (OSError,subprocess.SubprocessError,ValueError):
     desktop=home/'Desktop'
 launcher=home/'.local/bin/cangling-keeper-local'
 launcher.parent.mkdir(parents=True,exist_ok=True)
-launcher.write_text('''#!/bin/sh
-set -eu
-systemctl --no-ask-password start cangling-keeper-local.service
-exec xdg-open '''+shlex.quote(f'http://127.0.0.1:{port}/')+'\n')
+direct=os.environ.get('KEEPER_DESKTOP_DIRECT_BINARY')
+if direct:
+    arguments=[direct,'--listen',f'127.0.0.1:{port}']
+    https=os.environ.get('KEEPER_DESKTOP_HTTPS_PORT')
+    arguments += ['--https-listen',f'127.0.0.1:{https}'] if https else ['--no-https']
+    launcher.write_text('#!/bin/sh\nset -eu\ncd '+shlex.quote(str(pathlib.Path(direct).parent))+'\nexec '+shlex.join(arguments)+'\n')
+else:
+    launcher.write_text('\n'.join(['#!/bin/sh','set -eu','systemctl --no-ask-password start cangling-keeper-local.service','exec xdg-open '+shlex.quote(f'http://127.0.0.1:{port}/'),'']))
 launcher.chmod(0o755)
 def exec_quote(path):
     return '"'+str(path).replace('\\','\\\\').replace('"','\\"').replace('`','\\`').replace('$','\\$').replace('%','%%')+'"'

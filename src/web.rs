@@ -76,7 +76,7 @@ pub(crate) fn run_from_args(listeners:crate::socket_activation::Listeners) -> Re
     let listen = listen_from_args()?;
     let mut data_dir = default_data_dir()?;
     let mut open = true;
-    let mut https_address = Some("127.0.0.1:443".parse::<SocketAddr>().unwrap());
+    let mut https_address = listeners.https.as_ref().map(|listener| listener.local_addr()).transpose().map_err(|e|e.to_string())?;
     let args: Vec<String> = std::env::args().collect();
     let mut index = 1;
     while index < args.len() {
@@ -118,7 +118,7 @@ pub(crate) fn home_url_from_args() -> Result<String, String> {
 
 fn listen_from_args() -> Result<String, String> {
     let args: Vec<String> = std::env::args().collect();
-    let mut listen = "127.0.0.1:80".to_string();
+    let mut listen = "127.0.0.1:7801".to_string();
     let mut index = 1;
     while index < args.len() {
         if args[index] == "--listen" {
@@ -1436,6 +1436,6 @@ mod tests {
     fn default_server_is_loopback_only() {
         let address: SocketAddr = listen_from_args().unwrap().parse().unwrap();
         assert!(address.ip().is_loopback());
-        assert_eq!(address.port(),80);
+        assert_eq!(address.port(),7801);
     }
 }

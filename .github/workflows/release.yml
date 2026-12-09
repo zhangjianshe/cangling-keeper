@@ -85,6 +85,13 @@ jobs:
             chmod +x dist/cangling-keeper-linux-${{ matrix.arch-name }}
           fi
 
+      - name: Verify Linux default port and direct installation
+        if: matrix.os-name == 'linux'
+        timeout-minutes: 3
+        run: |
+          python3 scripts/test-install-direct.py
+          python3 scripts/test-direct-start-http.py dist/cangling-keeper-linux-${{ matrix.arch-name }}
+
       - name: Verify Linux running-program update and rollback
         if: matrix.os-name == 'linux'
         timeout-minutes: 5
