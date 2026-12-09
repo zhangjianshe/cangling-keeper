@@ -1,4 +1,10 @@
 (() => {
+ const formatFileSize=value=>{
+  const bytes=Number(value);if(!Number.isFinite(bytes)||bytes<0)return '—';
+  const units=['B','KB','MB','GB','TB'];let size=bytes,index=0;
+  while(size>=1024&&index<units.length-1){size/=1024;index++;}
+  return `${Number(size.toFixed(index?2:0))} ${units[index]}`;
+ };
  window.createKeeperProjectBrowser=({invoke,agent,showConversation})=>{
   const node=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls||'';if(text!==undefined)el.textContent=text;return el;};
   const iconButton=(label,path,primary=false)=>{
@@ -68,7 +74,7 @@
    const version=++seq,epoch=agent.identityEpoch,selected=project;path=target;clearPreview();status.textContent='正在读取目录…';list.replaceChildren();up.disabled=target==='.';renderBreadcrumbs(target);
    try{const data=await invoke('agent_project_browse',{projectId:selected.id,path:target,action:'list'});if(version!==seq||epoch!==agent.identityEpoch)return;
     status.textContent=data.truncated?`目录条目较多，仅显示前 ${data.entries.length} 项。`:`${data.entries.length} 项 · 隐藏敏感文件、链接及构建缓存`;
-    for(const entry of data.entries){const row=node('button','project-browser-entry');row.type='button';row.append(node('span','',entry.type==='directory'?'▱':'▤'),node('span','project-browser-name',entry.name),node('small','',entry.type==='directory'?'目录':entry.size+' B'));const child=target==='.'?entry.name:target+'/'+entry.name;row.dataset.path=child;row.onclick=()=>{if(entry.type==='directory')loadDirectory(child);else loadFile(child);};list.append(row);}
+    for(const entry of data.entries){const row=node('button','project-browser-entry');row.type='button';row.append(node('span','',entry.type==='directory'?'▱':'▤'),node('span','project-browser-name',entry.name),node('small','',entry.type==='directory'?'目录':formatFileSize(entry.size)));const child=target==='.'?entry.name:target+'/'+entry.name;row.dataset.path=child;row.onclick=()=>{if(entry.type==='directory')loadDirectory(child);else loadFile(child);};list.append(row);}
     if(!data.entries.length)list.append(node('p','','此目录为空。'));
    }catch(e){if(version===seq)status.textContent=String(e);}
   }
@@ -81,7 +87,7 @@
      const raw=Uint8Array.from(atob(data.data),c=>c.charCodeAt(0));imageUrl=URL.createObjectURL(new Blob([raw],{type:data.mimeType}));
      file=target;image.alt=target;imageView.hidden=false;updateView();
      list.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.path===target));
-     image.onload=()=>{if(version===seq&&epoch===agent.identityEpoch)status.textContent=`${image.naturalWidth} × ${image.naturalHeight} · ${Math.ceil(data.size/1024)} KiB`;};
+     image.onload=()=>{if(version===seq&&epoch===agent.identityEpoch)status.textContent=`${image.naturalWidth} × ${image.naturalHeight} · ${formatFileSize(data.size)}`;};
      image.onerror=()=>{if(version===seq&&epoch===agent.identityEpoch)status.textContent='图片无法显示，文件可能损坏或格式不受浏览器支持。';};
      image.src=imageUrl;updateSave();return;
     }
