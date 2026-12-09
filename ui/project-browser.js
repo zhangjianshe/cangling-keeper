@@ -7,6 +7,24 @@
  };
  window.createKeeperProjectBrowser=({invoke,agent,showConversation})=>{
   const node=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls||'';if(text!==undefined)el.textContent=text;return el;};
+  function entryIcon(entry){
+   const ext=entry.name.includes('.')?entry.name.toLowerCase().split('.').pop():'';
+   const types=[
+    ['图片','#528c62','jpg jpeg png gif webp svg bmp ico tif tiff avif','M4 17l5-5 4 4 3-3 4 4M8 8h.01'],
+    ['代码','#537cc0','js jsx ts tsx py java rs c cpp h hpp cs go rb php sh bash vue html htm css scss sql','M9 10l-3 3 3 3m6-6 3 3-3 3'],
+    ['数据','#4d8b8b','json geojson topojson csv tsv xls xlsx parquet db sqlite sqlite3 xml yaml yml toml ini','M7 9h10M7 13h10M7 17h10M11 9v8'],
+    ['压缩包','#a28151','zip rar gz tar tgz bz2 xz 7z zst','M12 3v3m0 2v2m0 2v2m-2 2h4v4h-4z'],
+    ['PDF','#bc6565','pdf','M7 16v-6h3v3H7m5 3v-6h2l2 3-2 3z'],
+    ['文档','#7281a2','md markdown txt log rst doc docx odt rtf','M7 10h10M7 14h10M7 18h6'],
+    ['音频','#9a78ac','mp3 wav ogg flac aac m4a opus','M10 17V9l7-2v8m-7 0c-4-1-4 4 0 2m7-4c-4-1-4 4 0 2'],
+    ['视频','#998066','mp4 mkv webm mov avi mpeg mpg','M10 9l6 4-6 4z']
+   ];
+   const type=entry.type==='directory'?['目录','#a7864b','', 'M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7h18']:types.find(t=>t[2].split(' ').includes(ext))||['文件','#858b94','','M7 11h10M7 15h7'];
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'18',height:'18',fill:'none',stroke:'currentColor','stroke-width':'1.5','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true','data-file-type':type[0]}))svg.setAttribute(k,v);
+   svg.style.flex='none';svg.style.color=type[1];
+   const shape=document.createElementNS(svg.namespaceURI,'path');shape.setAttribute('d',(entry.type==='directory'?'':'M14 2H5a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8l-6-6v6h6 ')+type[3]);svg.append(shape);return svg;
+  }
   const iconButton=(label,path,primary=false)=>{
    const button=node('button','btn project-browser-icon-button'+(primary?' primary':''));button.type='button';button.title=label;button.setAttribute('aria-label',label);
    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [key,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,value);
@@ -74,7 +92,7 @@
    const version=++seq,epoch=agent.identityEpoch,selected=project;path=target;clearPreview();status.textContent='正在读取目录…';list.replaceChildren();up.disabled=target==='.';renderBreadcrumbs(target);
    try{const data=await invoke('agent_project_browse',{projectId:selected.id,path:target,action:'list'});if(version!==seq||epoch!==agent.identityEpoch)return;
     status.textContent=data.truncated?`目录条目较多，仅显示前 ${data.entries.length} 项。`:`${data.entries.length} 项 · 隐藏敏感文件、链接及构建缓存`;
-    for(const entry of data.entries){const row=node('button','project-browser-entry');row.type='button';row.append(node('span','',entry.type==='directory'?'▱':'▤'),node('span','project-browser-name',entry.name),node('small','',entry.type==='directory'?'目录':formatFileSize(entry.size)));const child=target==='.'?entry.name:target+'/'+entry.name;row.dataset.path=child;row.onclick=()=>{if(entry.type==='directory')loadDirectory(child);else loadFile(child);};list.append(row);}
+    for(const entry of data.entries){const row=node('button','project-browser-entry');row.type='button';row.append(entryIcon(entry),node('span','project-browser-name',entry.name),node('small','',entry.type==='directory'?'目录':formatFileSize(entry.size)));const child=target==='.'?entry.name:target+'/'+entry.name;row.dataset.path=child;row.onclick=()=>{if(entry.type==='directory')loadDirectory(child);else loadFile(child);};list.append(row);}
     if(!data.entries.length)list.append(node('p','','此目录为空。'));
    }catch(e){if(version===seq)status.textContent=String(e);}
   }
