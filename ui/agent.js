@@ -516,7 +516,21 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
       const button=element('button','agent-suggestion',tool.title);button.type='button';button.append(element('small','',tool.description));button.onclick=()=>chooseTool(tool);suggestions.append(button);
     }
   }
+  // Keep the submitted message visible while draft persistence and HTTP requests run.
+  function renderOutgoing(container){
+    container.querySelector('.agent-outgoing')?.remove();
+    const pending=agent.outgoing;
+    if(!pending || pending.identity!==(agent.identityEpoch || 0) || pending.session!==agent.selected || pending.project!==agent.project)return;
+    const canonical=agent.detail.messages.some(message=>message.role==='user' && !pending.existing.has(message.id) && message.content===pending.content && JSON.stringify((message.attachments || []).map(a=>a.id).sort())===JSON.stringify([...pending.attachmentIds].sort()));
+    if(canonical)return;
+    const message=element('article','agent-message user agent-outgoing');
+    const body=element('div','agent-message-body');body.textContent=pending.content;message.append(body);
+    if(pending.attachmentIds.length)message.append(element('small','',`${pending.attachmentIds.length} 个附件`));
+    message.append(element('div','agent-message-footer','正在发送…'));message.setAttribute('aria-label','正在发送的消息');
+    container.append(message);$('#agent-welcome').hidden=true;
+  }
   function renderPending(container){
+    renderOutgoing(container);
     const readonly=!!(agent.detail.session?.archivedAt || agent.detail.session?.deletedAt || agent.detail.historyPreview);
     for(const button of container.querySelectorAll('.agent-regenerate')){button.hidden=!!agent.detail.modelPending || !!agent.regenerating || !!agent.sending;button.disabled=readonly || button.hidden || button.dataset.available!=='true';}
     for(const button of container.querySelectorAll('.agent-prepare-continuation')){button.hidden=readonly || !!agent.detail.modelPending || !!agent.sending;button.disabled=button.hidden;}
@@ -1087,9 +1101,9 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   }
   $('#agent-compose').onsubmit=async event=>{
     event.preventDefault();if(agent.sending || agent.detail.modelPending || agent.attachments?.busy())return;const content=$('#agent-input').value.trim(),attachmentIds=agent.attachments?.draftIds() || [];if(!content && !attachmentIds.length)return;
-    const identity=agent.identityEpoch || 0;agent.sending=true;renderPending($('#agent-messages'));
-    try{const session=await ensureSession();const submit=draftRevision=>invoke('agent_send_message',{sessionId:session,content,attachmentIds,draftRevision});if(agent.drafts)await agent.drafts.send(submit);else{await submit();if(agent.selected===session)$('#agent-input').value='';}if(identity!==(agent.identityEpoch || 0))return;await bootstrap();if(agent.selected===session){await select(session);$('#agent-timeline').scrollTop=$('#agent-timeline').scrollHeight;}notice();}
-    catch(error){if(identity===(agent.identityEpoch || 0))notice(String(error));}finally{agent.sending=false;renderPending($('#agent-messages'));if(identity===(agent.identityEpoch || 0))$('#agent-input').focus();}
+    const identity=agent.identityEpoch || 0;const outgoing={identity,session:agent.selected,project:agent.project,content,attachmentIds,existing:new Set(agent.detail.messages.map(m=>m.id))};agent.outgoing=outgoing;agent.sending=true;renderPending($('#agent-messages'));$('#agent-timeline').scrollTop=$('#agent-timeline').scrollHeight;
+    try{const session=await ensureSession();outgoing.session=session;renderPending($('#agent-messages'));const submit=draftRevision=>invoke('agent_send_message',{sessionId:session,content,attachmentIds,draftRevision});if(agent.drafts)await agent.drafts.send(submit);else{await submit();if(agent.selected===session)$('#agent-input').value='';}if(identity!==(agent.identityEpoch || 0))return;await bootstrap();if(agent.selected===session){await select(session);$('#agent-timeline').scrollTop=$('#agent-timeline').scrollHeight;}notice();}
+    catch(error){if(identity===(agent.identityEpoch || 0))notice(String(error));}finally{if(agent.outgoing===outgoing)agent.outgoing=null;agent.sending=false;renderPending($('#agent-messages'));if(identity===(agent.identityEpoch || 0))$('#agent-input').focus();}
   };
   async function regenerateReply(messageId){
     if(!agent.selected || agent.detail.modelPending || agent.regenerating)return;
