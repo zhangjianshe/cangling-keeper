@@ -9,7 +9,7 @@
   const panel=node('section','keeper-project-browser hidden');panel.setAttribute('aria-label','项目数据');
   const header=node('header','keeper-settings-header'),back=node('button','agent-nav-button','← 返回会话'),title=node('h1','','项目数据');back.type='button';back.onclick=showConversation;header.append(back,title);
   const location=node('p','project-browser-location'),bar=node('div','project-browser-bar'),up=iconButton('上级目录','m6 10 6-6 6 6M12 4v16'),refresh=iconButton('刷新','M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9'),status=node('p','project-browser-status');status.setAttribute('role','status');bar.append(up,location,status,refresh);
-  const layout=node('div','project-browser-layout'),list=node('nav','project-browser-list'),preview=node('section','project-browser-preview'),code=node('div','project-code-editor');list.setAttribute('aria-label','目录内容');preview.append(code);layout.append(list,preview);panel.append(header,bar,layout);document.querySelector('#agent-main').after(panel);
+  const layout=node('div','project-browser-layout'),list=node('nav','project-browser-list'),preview=node('section','project-browser-preview'),code=node('div','project-code-editor');list.setAttribute('aria-label','目录内容');preview.append(code);layout.append(list,preview);panel.append(header,bar,layout);document.querySelector('#agent-main').append(panel);
   const save=iconButton('保存文件','M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2ZM7 3v6h10V3M7 21v-8h10v8',true);bar.append(save);save.disabled=true;
   const editor=window.ace.edit(code);window.ace.config.set('basePath','/vendor/ace');editor.setTheme('ace/theme/github');editor.session.setUseWorker(false);editor.setOptions({fontSize:'var(--agent-list-font-size, 14px)',showPrintMargin:false});editor.setReadOnly(true);
   const modes=node('div','project-markdown-modes'),workspace=node('div','project-document-workspace'),rendered=node('article','project-markdown-preview');
@@ -51,7 +51,7 @@
   editor.commands.addCommand({name:'saveProjectFile',bindKey:{win:'Ctrl-S',mac:'Command-S'},exec:()=>save.click()});
 
   function closeMenu(focus=false){popup?.remove();popup=null;if(trigger){trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus();}trigger=null;}
-  function hide(){clearImage();panel.classList.add('hidden');seq++;closeMenu();}
+  function hide(){clearImage();panel.classList.add('hidden');document.getElementById('agent-main').classList.remove('project-content-view');seq++;closeMenu();}
   function reset(){hide();project=null;file=null;list.replaceChildren();original='';editor.setValue('',-1);editor.setReadOnly(true);editable=false;updateSave();location.textContent='';location.title='';}
   function clearPreview(){clearImage();file=null;original='';hash='';editable=false;editor.setValue('',-1);editor.setReadOnly(true);updateSave();code.setAttribute('aria-label','文件编辑器');}
   function renderBreadcrumbs(target){
@@ -88,7 +88,7 @@
    }catch(e){if(version===seq)status.textContent='不可预览：'+String(e);}
   }
   up.onclick=()=>loadDirectory(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'.');refresh.onclick=()=>guidanceMode?loadGuidance():loadDirectory(path);
-  async function open(value){agent.earth?.hide();guidanceMode=false;newFile.disabled=newDirectory.disabled=false;up.hidden=newFile.hidden=newDirectory.hidden=false;addSkill.hidden=true;closeMenu();const before=seq,identity=agent.identityEpoch;const changed=project?.id!==value.id;if(changed&&(saving||creating||!await discard()||before!==seq||identity!==agent.identityEpoch))return;const resume=!changed&&dirty();if(changed)clearPreview();project=value;agent.profiles?.hide();for(const id of ['agent-main','keeper-account','keeper-settings'])document.getElementById(id).classList.add('hidden');panel.classList.remove('hidden');title.textContent=value.name+' · 项目数据';if(resume)editor.resize();else await loadDirectory('.');}
+  async function open(value){agent.earth?.hide();guidanceMode=false;newFile.disabled=newDirectory.disabled=false;up.hidden=newFile.hidden=newDirectory.hidden=false;addSkill.hidden=true;closeMenu();const before=seq,identity=agent.identityEpoch;const changed=project?.id!==value.id;if(changed&&(saving||creating||!await discard()||before!==seq||identity!==agent.identityEpoch))return;const resume=!changed&&dirty();if(changed)clearPreview();project=value;agent.profiles?.hide();for(const id of ['keeper-account','keeper-settings'])document.getElementById(id).classList.add('hidden');const main=document.getElementById('agent-main');main.append(panel);main.classList.remove('hidden');main.classList.add('project-content-view');panel.classList.remove('hidden');title.textContent=value.name+' · 项目数据';if(resume)editor.resize();else await loadDirectory('.');}
   async function openFile(value,target){const epoch=agent.identityEpoch;await open(value);if(epoch!==agent.identityEpoch||project?.id!==value.id||panel.classList.contains('hidden'))return;await loadFile(target);}
   const addSkill=iconButton('添加技能','M12 5v14M5 12h14');addSkill.type='button';addSkill.hidden=true;bar.insertBefore(addSkill,refresh);
   function validGuidance(version,epoch){return guidanceMode&&version===seq&&epoch===agent.identityEpoch&&guidanceSession===agent.selected;}

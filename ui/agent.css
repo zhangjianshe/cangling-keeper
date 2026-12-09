@@ -828,3 +828,13 @@
 
 
 .agent-account-login-version{display:flex;align-items:baseline;gap:5px;min-width:0;white-space:nowrap}.agent-account-login-version #agent-username{min-width:0;overflow:hidden;text-overflow:ellipsis}.agent-account-login-version #agent-username[hidden]{display:none}.agent-account-login-version #agent-username[hidden]+.agent-account-version-divider{display:none}.agent-account-version-divider{color:#92929a;font-size:11px}.agent-account-login-version .agent-brand-version{flex:none;white-space:nowrap}.agent-account-row>.agent-brand-update{flex:none}.agent-sidebar-collapsed .agent-account-row>.agent-brand-update{display:none!important}
+
+
+/* Project pages replace only the workspace below the persistent conversation toolbar. */
+.agent-main.project-content-view>.agent-content-workspace,
+.agent-main.project-content-view>.agent-thread-body,
+.agent-main.project-content-view>.agent-compose-area,
+.agent-main.project-content-view>#thread-preview{display:none!important}
+.agent-main>.keeper-project-browser{height:auto;min-height:0;flex:1}
+.agent-main>.keeper-project-browser>.keeper-settings-header{flex:none;min-height:44px;padding:8px 20px;border-bottom:1px solid #e5e7eb}
+.agent-main>.keeper-project-browser>.keeper-settings-header h1{font-size:var(--font-size-ui,14px);font-weight:500}
