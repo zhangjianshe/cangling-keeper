@@ -899,6 +899,24 @@ mod tests {
         Arc::new(AtomicBool::new(false))
     }
     #[test]
+    fn upload_preserves_existing_files_and_rejects_escape() {
+        let (dir, root) = fixture();
+        upload_entry(&root,"sub","binary.bin", &[0,255,1]).unwrap();
+        assert_eq!(std::fs::read(dir.join("sub/binary.bin")).unwrap(),vec![0,255,1]);
+        assert!(upload_entry(&root,"sub","binary.bin",b"overwrite").is_err());
+        assert_eq!(std::fs::read(dir.join("sub/binary.bin")).unwrap(),vec![0,255,1]);
+        upload_entry(&root,".","empty.txt",b"").unwrap();
+        for (parent,name) in [("..","escape"),(".","../escape"),(".","/tmp/escape"),("missing","x"),(".",".env")] {
+            assert!(upload_entry(&root,parent,name,b"bad").is_err());
+        }
+        #[cfg(unix)] {
+            std::os::unix::fs::symlink(std::env::temp_dir(),dir.join("link")).unwrap();
+            assert!(upload_entry(&root,"link","escape",b"bad").is_err());
+        }
+        assert!(!std::fs::read_dir(dir.join("sub")).unwrap().any(|e|e.unwrap().file_name().to_string_lossy().starts_with(".keeper-upload-")));
+        drop(root); std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn nested_write_creates_parents_only_when_executed() {
         let (dir, root) = fixture();
         for path in ["new/deep/file.txt", "sub/new/deep/file.txt"] {
@@ -1362,4 +1380,21 @@ pub(crate) fn ensure_project_tmp(root:&Dir)->Result<Dir,String>{
     }
     no_links(root,Path::new("tmp"),false)?;
     root.open_dir("tmp").map_err(|e|format!("项目 tmp 必须为目录：{e}"))
+}
+
+/// Upload bytes without overwriting existing files; publish only a fully written file.
+pub(crate) fn upload_entry(root:&Dir,parent:&str,name:&str,bytes:&[u8])->Result<(),String>{
+    if name.is_empty() || name.trim()!=name || name.len()>255 || name.contains('/') || name.contains('\\') || name=="." || name==".." || name.ends_with('.') {return Err("文件名称无效".into());}
+    let leaf=path(name,false)?;let target=path(parent,true)?;no_links(root,&target,false)?;
+    let parent=root.open_dir(target).map_err(|_|"上传目录不可访问")?;
+    let _guard=WRITES.lock().map_err(|_|"文件写入锁异常")?;
+    let temporary=format!(".keeper-upload-{}",uuid::Uuid::new_v4());
+    let mut options=cap_std::fs::OpenOptions::new();options.write(true).create_new(true);
+    #[cfg(unix)] {use cap_std::fs::OpenOptionsExt;options.mode(0o600);}
+    let result=(||->std::io::Result<()>{
+        let mut file=parent.open_with(&temporary,&options)?;file.write_all(bytes)?;file.sync_all()?;drop(file);
+        parent.hard_link(&temporary,&parent,&leaf)
+    })();
+    let _=parent.remove_file(&temporary);
+    result.map_err(|e|if e.kind()==std::io::ErrorKind::AlreadyExists{"同名文件或目录已存在，未覆盖".into()}else{format!("上传保存失败：{e}")})
 }

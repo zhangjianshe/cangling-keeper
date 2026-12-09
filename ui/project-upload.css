@@ -1,0 +1,6 @@
+.project-upload-dialog{width:min(640px,92vw);max-height:85vh;overflow:auto}
+.project-upload-drop{display:block;width:100%;padding:28px 16px;border:1px dashed #9aacc5;border-radius:8px;background:#f7f9fc;color:#526681;font:inherit;cursor:pointer}
+.project-upload-drop:hover,.project-upload-drop.dragging{background:#edf4ff;border-color:#5287df}
+.project-upload-list{max-height:36vh;overflow:auto}.project-upload-item{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:6px 16px;padding:12px 0;border-bottom:1px solid #e5e7eb}
+.project-upload-item span{overflow-wrap:anywhere}.project-upload-item progress{width:100%;align-self:center;accent-color:#33864d}.project-upload-item small{grid-column:1/-1;color:#64748b;font-size:12px;overflow-wrap:anywhere}
+.project-upload-actions{display:flex;justify-content:flex-end;gap:8px;margin:20px -24px -24px;padding:14px 24px;background:#f7f8fa;border-top:1px solid #e5e7eb}

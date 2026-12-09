@@ -158,6 +158,7 @@ async fn run(address: SocketAddr, data_dir: PathBuf, open: bool, https_address: 
         .route("/api/earth/images/{id}",get(earth_image))
         .route("/api/earth/models/{id}",get(earth_model))
         .route("/api/history/restore",post(restore_history).layer(DefaultBodyLimit::max(32*1024*1024)))
+        .route("/api/projects/upload",post(upload_project_file).layer(DefaultBodyLimit::max(64*1024*1024)))
         .route("/api/attachments/upload",post(upload_attachment).layer(DefaultBodyLimit::max(6*1024*1024)))
         .route("/api/invoke/{command}", post(invoke))
         .fallback(static_asset)
@@ -360,6 +361,23 @@ async fn invoke(
         Ok(value) => ok(value),
         Err(error) => fail(StatusCode::BAD_REQUEST, error),
     }
+}
+
+async fn upload_project_file(ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,State(state):State<WebState>,axum::extract::Query(args):axum::extract::Query<std::collections::HashMap<String,String>>,bytes:axum::body::Bytes)->InvokeResponse {
+    if authorize_root_install(peer,&headers).is_err(){return fail(StatusCode::FORBIDDEN,"文件上传仅允许本机同源页面执行");}
+    let result=tokio::task::spawn_blocking(move ||->Result<Value,String>{
+        let store=state.core.store.lock().map_err(|e|e.to_string())?;
+        let get=|key:&str|args.get(key).filter(|v|!v.is_empty()).ok_or_else(||format!("缺少参数：{key}"));
+        if get("account")?!=&crate::agent_account::owner(&store)?{return Err("账号已切换，请重新打开上传窗口".into());}
+        let project=get("projectId")?;
+        let trashed:bool=store.conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_project_trash WHERE project_id=?1)",[project],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if trashed{return Err("项目已在回收站中".into());}
+        let directory:String=store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1",[project],|r|r.get(0)).map_err(|_|"项目不存在")?;
+        let root=cap_std::fs::Dir::open_ambient_dir(directory,cap_std::ambient_authority()).map_err(|_|"项目目录不可访问")?;
+        crate::agent_actions::upload_entry(&root,get("parent")?,get("name")?,&bytes)?;
+        Ok(json!({"uploaded":true,"bytes":bytes.len()}))
+    }).await;
+    match result {Ok(Ok(value))=>ok(value),Ok(Err(e))=>fail(StatusCode::BAD_REQUEST,e),Err(_)=>fail(StatusCode::INTERNAL_SERVER_ERROR,"上传保存失败")}
 }
 
 async fn upload_attachment(ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,State(state):State<WebState>,Json(args):Json<Value>)->InvokeResponse {
