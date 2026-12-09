@@ -30,6 +30,7 @@ pub(crate) fn snapshot(conn: &Connection, session: &str, response: &str) -> Resu
             if status=="failed" {
                 let result=serde_json::from_str::<Value>(&output).unwrap_or(Value::Null);
                 let args=serde_json::from_str::<Value>(&arguments).unwrap_or(Value::Null);
+                if let Some(root)=args["rootId"].as_str(){call["rootId"]=json!(root.chars().take(80).collect::<String>());}
                 if let Some(path)=args["path"].as_str(){call["path"]=json!(path.chars().take(240).collect::<String>());}
                 if let Some(error)=result["error"].as_str(){call["error"]=json!(error.chars().take(400).collect::<String>());}
                 call["notExecuted"]=json!(result["notExecuted"]==true);

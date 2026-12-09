@@ -1,3 +1,4 @@
+mod agent_project_roots;
 mod agent_capabilities;
 mod agent_test_summary;
 mod agent_evidence;

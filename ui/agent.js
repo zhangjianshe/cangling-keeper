@@ -97,11 +97,11 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   function renderTaskChanges(message,runs){
     const files=runs.filter(r=>r.review?.kind==='file'),commands=runs.filter(r=>['run_command','run_tests'].includes(r.tool));
     if(!files.length&&!commands.length)return;
-    const box=element('details','agent-task-changes'),title=element('summary','',`本轮变更 · ${new Set(files.map(r=>r.review.path)).size} 个文件 · ${commands.length} 次命令`);box.append(title);
+    const box=element('details','agent-task-changes'),title=element('summary','',`本轮变更 · ${new Set(files.map(r=>(r.review.rootId||'main')+':'+r.review.path)).size} 个文件 · ${commands.length} 次命令`);box.append(title);
     box.append(element('p','hint','仅追踪内置文件工具；命令和 MCP 的文件变更未自动追踪。撤销按修改倒序进行，仅恢复该操作前内容，文件已变化时拒绝覆盖。'));
     for(const run of [...files].reverse()){
       let result={};try{result=JSON.parse(run.output||'{}');}catch{}
-      const row=element('details'),v=run.review;row.append(element('summary','',`${v.path} · ${v.undoneAt?'已撤销':result.applied?'已写入':run.status}`));row.append(element('pre','agent-tool-output',v.diff||'无差异记录'));
+      const row=element('details'),v=run.review;row.append(element('summary','',`${v.workspaceDirectory?v.workspaceDirectory+'/':''}${v.path} · ${v.undoneAt?'已撤销':result.applied?'已写入':run.status}`));row.append(element('pre','agent-tool-output',v.diff||'无差异记录'));
       const undo=element('button','btn','撤销此修改');undo.type='button';undo.disabled=!!v.undoneAt||v.rollbackVersion!==1||result.applied!==true||agent.detail.modelPending;
       undo.title=v.rollbackVersion!==1?'历史记录没有完整撤销快照':'';
       undo.onclick=async()=>{const session=agent.selected,epoch=agent.identityEpoch;if(!await window.uiConfirm('仅撤销此项修改；文件已有后续变化时将拒绝操作。继续？','撤销文件修改'))return;if(session!==agent.selected||epoch!==agent.identityEpoch)return;undo.disabled=true;try{await invoke('agent_undo_file_change',{runId:run.id});if(session===agent.selected&&epoch===agent.identityEpoch)await select(session);}catch(e){notice(String(e));undo.disabled=false;}};
@@ -806,7 +806,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
               const c={};for(const run of runs)c[run.status]=(c[run.status] || 0)+1;const label=runs.length===0?'执行记录：本轮未调用工具':`执行记录：工具成功 ${c.succeeded || 0} · 失败 ${c.failed || 0} · 拒绝 ${c.rejected || 0} · 停止/中断 ${(c.stopped || 0)+(c.interrupted || 0)} · 待处理 ${(c.pending_approval || 0)+(c.approved || 0)+(c.running || 0)}`;
               const evidenceLine=element('small','agent-execution-evidence',label);evidenceLine.title='来自本次回复的实际工具记录；调用成功不等于用户目标已完成。';message.append(evidenceLine);
             }
-            const fileCount=new Set(runs.filter(r=>{try{return r.review?.kind==='file' && JSON.parse(r.output||'{}')?.applied===true;}catch{return false;}}).map(r=>r.review.path)).size;
+            const fileCount=new Set(runs.filter(r=>{try{return r.review?.kind==='file' && JSON.parse(r.output||'{}')?.applied===true;}catch{return false;}}).map(r=>(r.review.rootId||'main')+':'+r.review.path)).size;
             const commandCount=runs.filter(r=>['run_command','run_tests'].includes(r.tool) && !['pending_approval','approved','rejected'].includes(r.status)).length;
             const compact=[labels[task.status] || '任务记录'];if(fileCount)compact.push('修改 '+fileCount+' 个文件');if(commandCount)compact.push('执行 '+commandCount+' 条命令');
             const summary=element('details','agent-task-summary'),caption=element('summary','',compact.join(' · '));
@@ -1076,7 +1076,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
       if(run.review?.approvalReason)card.append(element('div','agent-approval-audit',(run.review.approvalSource==='policy'?'自动批准 · ':'需要确认 · ')+run.review.approvalReason));
       if(run.review?.rerunReason)card.append(element('div','agent-command-meta','重测原因：'+run.review.rerunReason));
       if(run.review?.kind==='file'){
-        card.append(element('div','agent-review-path',(run.review.newFile?'新建文件：':'修改文件：')+run.review.path));
+        card.append(element('div','agent-review-path',(run.review.newFile?'新建文件：':'修改文件：')+(run.review.workspaceDirectory?run.review.workspaceDirectory+'/':'')+run.review.path));
         const summary=run.review.changeSummary;
         if(summary && Number.isSafeInteger(summary.addedLines) && summary.addedLines>=0 && Number.isSafeInteger(summary.removedLines) && summary.removedLines>=0)card.append(element('div','agent-command-meta',`新增 ${summary.addedLines} 行 · 删除 ${summary.removedLines} 行`));
         const diff=element('pre','agent-file-diff');

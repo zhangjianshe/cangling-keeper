@@ -391,7 +391,7 @@ async fn upload_project_file(ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:H
         let project=get("projectId")?;
         let trashed:bool=store.conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_project_trash WHERE project_id=?1)",[project],|r|r.get(0)).map_err(|e|e.to_string())?;
         if trashed{return Err("项目已在回收站中".into());}
-        let directory:String=store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1",[project],|r|r.get(0)).map_err(|_|"项目不存在")?;
+        let directory:String=crate::agent_project_roots::resolve(&store,project,&json!({"rootId":args.get("rootId").map(String::as_str).unwrap_or("main")}))?;
         let root=cap_std::fs::Dir::open_ambient_dir(directory,cap_std::ambient_authority()).map_err(|_|"项目目录不可访问")?;
         crate::agent_actions::upload_entry(&root,get("parent")?,get("name")?,&bytes)?;
         Ok(json!({"uploaded":true,"bytes":bytes.len()}))

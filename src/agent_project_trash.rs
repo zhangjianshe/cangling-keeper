@@ -280,6 +280,8 @@ pub(crate) fn purge(s: &Store, args: &Value, all: bool) -> Result<Value, String>
         sql(s
             .conn
             .execute("DELETE FROM agent_project_trash WHERE project_id=?1", [id]))?;
+        crate::agent_project_roots::initialize(s)?;
+        sql(s.conn.execute("DELETE FROM agent_project_roots WHERE project_id=?1",[id]))?;
         sql(s
             .conn
             .execute("DELETE FROM agent_projects WHERE id=?1", [id]))?;

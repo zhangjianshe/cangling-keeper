@@ -359,6 +359,20 @@ pub(crate) async fn execute(
         });
         return finish_result(&core,session,response,&run,call,result,false,sink.as_ref());
     }
+    let selected_root = if crate::agent_project_roots::scoped_tool(&call.name) {
+        let resolved=(||->Result<Option<(Arc<cap_std::fs::Dir>,String)>,String>{
+            let args=parsed.as_ref().map_err(|_|"工具参数不是有效 JSON")?;
+            if args.get("rootId").is_none() || args["rootId"]=="main"{return Ok(None);}
+            let store=core.store.lock().map_err(|e|e.to_string())?;
+            let project=crate::agent_project_roots::session_project(&store,session)?;
+            let directory=crate::agent_project_roots::resolve(&store,&project,args)?;
+            let dir=cap_std::fs::Dir::open_ambient_dir(&directory,cap_std::ambient_authority()).map_err(|_|"关联目录不可访问")?;
+            Ok(Some((Arc::new(dir),directory)))
+        })();
+        match resolved{Ok(value)=>value,Err(error)=>return finish_result(&core,session,response,&run,call,Ok(json!({"error":error,"notExecuted":true})),false,sink.as_ref())}
+    }else{None};
+    let workspace_directory=selected_root.as_ref().map(|(_,directory)|directory.clone());
+    let root=selected_root.map(|(dir,_)|dir).unwrap_or(root);
     let flag = Arc::new(AtomicBool::new(false));
     let mut prepared = None;
     if crate::agent_actions::is_action(&call.name) {
@@ -373,6 +387,7 @@ pub(crate) async fn execute(
                 )
                 .map_err(|e| e.to_string())?
         };
+        let directory=workspace_directory.clone().unwrap_or(directory);
         let args = parsed
             .as_ref()
             .cloned()
@@ -381,7 +396,9 @@ pub(crate) async fn execute(
         let tool = call.name.clone();
         let worker_flag = flag.clone();
         let mut worker = tokio::task::spawn_blocking(move || {
-            let args = args?;
+            let mut args = args?;
+            // Routing belongs to the runtime; the action sees only its local arguments.
+            if let Some(object)=args.as_object_mut(){object.remove("rootId");}
             crate::agent_actions::prepare(worker_root, &directory, &tool, &args, &worker_flag)
         });
         let plan = tokio::select! {biased;
@@ -409,8 +426,9 @@ pub(crate) async fn execute(
                 );
             }
         };
+        if let Some(directory)=&workspace_directory {plan.review["rootId"]=parsed.as_ref().unwrap()["rootId"].clone();plan.review["workspaceDirectory"]=json!(directory);}
         if let Some(value)=plan.unchanged(){return finish_result(&core,session,response,&run,call,Ok(value),false,sink.as_ref());}
-        if call.name=="run_tests" {
+        if call.name=="run_tests" && workspace_directory.is_none() {
             let cached={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_test_reuse::reuse(&store.conn,session,response,&run,&plan.review,parsed.as_ref().unwrap())};
             if let Some(value)=cached{return finish_result(&core,session,response,&run,call,Ok(value),false,sink.as_ref());}
         }
@@ -681,19 +699,20 @@ fn finish_result(
         let current:Value=serde_json::from_str(&call.arguments).unwrap_or(Value::Null);let mut repeated=0;
         for row in rows {let (tool,input,output)=row.map_err(|e|e.to_string())?;let v:Value=serde_json::from_str(&output).unwrap_or(Value::Null);
             if v["applied"]==true {break;}
-            if tool=="run_command" {let args:Value=serde_json::from_str(&input).unwrap_or(Value::Null);if args["command"]==current["command"]&&v["testSummary"]["verdict"]=="failed"{repeated+=1;}else{break;}}
+            if tool=="run_command" {let args:Value=serde_json::from_str(&input).unwrap_or(Value::Null);if args["rootId"].as_str().unwrap_or("main")==current["rootId"].as_str().unwrap_or("main")&&args["command"]==current["command"]&&v["testSummary"]["verdict"]=="failed"{repeated+=1;}else{break;}}
         }
         if (1..=2).contains(&repeated){result["repeatTestHint"]=json!({"previousFailures":repeated,"guidance":"相同测试已失败，期间未记录文件工具的实际修复。先检查具体失败原因并修复；如环境已变化或需要验证新假设，请说明原因。此提示不证明外部状态未变化，也不授予额外权限。"});}
     }
     if status=="succeeded" && matches!(call.name.as_str(),"read_file"|"read_files") {
         let history={
             let store=core.store.lock().map_err(|e|e.to_string())?;
-            let mut stmt=store.conn.prepare("SELECT tool,output FROM agent_runs WHERE session_id=?1 AND response_id=?2 AND id!=?3 AND status='succeeded' AND tool IN ('read_file','read_files') ORDER BY created_at DESC,rowid DESC LIMIT 64").map_err(|e|e.to_string())?;
-            let rows=stmt.query_map(params![session,response,run],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
+            let mut stmt=store.conn.prepare("SELECT tool,output FROM agent_runs WHERE session_id=?1 AND response_id=?2 AND id!=?3 AND COALESCE(json_extract(arguments,'$.rootId'),'main')=?4 AND status='succeeded' AND tool IN ('read_file','read_files') ORDER BY created_at DESC,rowid DESC LIMIT 64").map_err(|e|e.to_string())?;
+            let rows=stmt.query_map(params![session,response,run,serde_json::from_str::<Value>(&call.arguments).unwrap_or(Value::Null)["rootId"].as_str().unwrap_or("main")],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?;
             let mut history=Vec::new();for row in rows {let (tool,output)=row.map_err(|e|e.to_string())?;if let Ok(value)=serde_json::from_str::<Value>(&output){history.push((tool,value));}}history
         };
         crate::agent_tool_result::read_reuse(&call.name,&mut result,&history);
     }
+    if crate::agent_project_roots::scoped_tool(&call.name) {if let Some(root)=serde_json::from_str::<Value>(&call.arguments).ok().and_then(|v|v["rootId"].as_str().map(str::to_owned)){result["rootId"]=json!(root);if root!="main"{if let Some(test)=result["testId"].as_str().map(str::to_owned){result["testId"]=json!(format!("{root}:{test}"));}}crate::agent_project_roots::tag_continuations(&mut result,&root);}}
     crate::agent_tool_result::annotate(&call.name,&mut result,status);
     persist_run(
         core,

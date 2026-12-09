@@ -15,7 +15,7 @@
   close.onclick=()=>dialog.close();dialog.oncancel=e=>{if(busy)e.preventDefault();};
   dialog.onclose=()=>{closed=true;xhr?.abort();dialog.remove();};
   const send=item=>new Promise((resolve,reject)=>{
-   const request=xhr=new XMLHttpRequest(),query=new URLSearchParams({projectId:target.projectId,parent:target.parent,name:item.file.name,account:target.account});
+   const request=xhr=new XMLHttpRequest(),query=new URLSearchParams({projectId:target.projectId,rootId:target.rootId||'main',parent:target.parent,name:item.file.name,account:target.account});
    request.open('POST','/api/projects/upload?'+query);request.setRequestHeader('Content-Type','application/octet-stream');request.timeout=10*60*1000;
    request.upload.onprogress=e=>{if(e.lengthComputable){const percent=Math.round(e.loaded/e.total*100);item.progress.value=percent;item.status.textContent=percent===100?'正在保存…':percent+'%';}};
    request.onload=()=>{let body;try{body=JSON.parse(request.responseText);}catch{}if(request.status>=200&&request.status<300&&body?.result?.uploaded)resolve();else reject(new Error(body?.error || '上传失败（HTTP '+request.status+'）'));};

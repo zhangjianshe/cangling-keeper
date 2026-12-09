@@ -1,0 +1,10 @@
+const fs=require('fs'),assert=require('assert/strict'),{JSDOM}=require('jsdom');
+const dom=new JSDOM('<main id="agent-main"></main><section id="keeper-account"></section><section id="keeper-settings"></section>',{runScripts:'outside-only',url:'http://localhost'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('ui/vendor/ace/ace.js','utf8'));w.eval(fs.readFileSync('ui/project-browser.js','utf8'));
+let allowed=false;w.uiConfirm=async()=>allowed;
+const calls=[],roots=[{id:'main',name:'主目录',directory:'/main',primary:true},{id:'extra',name:'CIS',directory:'/external',primary:false}];
+const browser=w.createKeeperProjectBrowser({agent:{identityEpoch:0},invoke:async(command,args)=>{calls.push({command,args});if(command==='agent_project_roots')return roots;if(command==='agent_project_browse')return args.action==='edit'?{content:args.rootId,sha256:'old',editable:true}:{entries:[{name:'a.txt',type:'file',size:1}]};return {saved:true,sha256:'new'};}});
+const tick=()=>new Promise(r=>setImmediate(r));
+(async()=>{await browser.open({id:'p',directory:'/main',name:'test'});const select=d.querySelector('[aria-label="工作目录"]');assert(!select.hidden);select.value='extra';select.dispatchEvent(new w.Event('change'));await tick();assert.equal(calls.at(-1).args.rootId,'extra');assert.equal(d.querySelector('.project-browser-location').title,'/external');
+d.querySelector('.project-browser-entry').click();await tick();const editor=w.ace.edit(d.querySelector('.project-code-editor'));assert.equal(editor.getValue(),'extra');editor.setValue('unsaved');select.value='main';select.dispatchEvent(new w.Event('change'));await tick();assert.equal(select.value,'extra');assert.equal(editor.getValue(),'unsaved');d.querySelector('[aria-label^="保存文件"]').click();await tick();assert.equal(calls.find(c=>c.command==='agent_project_file_save').args.rootId,'extra');
+allowed=true;select.value='main';select.dispatchEvent(new w.Event('change'));await tick();assert.equal(calls.at(-1).args.rootId,'main');browser.reset();dom.window.close();console.log('PASS root selector, directory paths, unsaved protection and correctly scoped saves');})().catch(e=>{console.error(e);process.exit(1)});

@@ -84,6 +84,7 @@ pub(crate) fn initialize(store: &Store) -> Result<(), String> {
         store.conn.execute("UPDATE agent_sessions SET server_id=?1",[default]).map_err(|e|e.to_string())?;
     }
     tx.commit().map_err(|e|e.to_string())?;
+    crate::agent_project_roots::initialize(store)?;
     crate::agent_project_trash::migrate_names(store)?;
     Ok(())
 }
@@ -106,7 +107,7 @@ fn projects(store: &Store) -> Result<Value, String> {
     let mut stmt=store.conn.prepare("SELECT id,name,directory,created_at FROM agent_projects WHERE NOT EXISTS(SELECT 1 FROM agent_project_trash t WHERE t.project_id=agent_projects.id) ORDER BY created_at DESC,rowid DESC").map_err(|e|e.to_string())?;
     let rows=stmt.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"directory":r.get::<_,String>(2)?,"createdAt":r.get::<_,i64>(3)?}))).map_err(|e|e.to_string())?;
     let mut rows=rows.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
-    for row in &mut rows {row["pinned"]=json!(store.get_setting(&format!("agent_project_pin:{owner}:{}",row["id"].as_str().unwrap()))?.as_deref()==Some("true"));}
+    for row in &mut rows {row["roots"]=crate::agent_project_roots::list(store,row["id"].as_str().unwrap())?;row["pinned"]=json!(store.get_setting(&format!("agent_project_pin:{owner}:{}",row["id"].as_str().unwrap()))?.as_deref()==Some("true"));}
     Ok(json!(rows))
 }
 
@@ -426,6 +427,8 @@ pub(crate) async fn dispatch(
         if trashed{return Err("项目已移入回收站，请先恢复项目。".into())}
     }
     match command {
+        "agent_project_roots" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_roots::list(&store,&text(&args,"projectId")?)},
+        "agent_project_root_change" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_roots::change(&store,&text(&args,"projectId")?,&args)},
         "agent_project_purge"|"agent_project_trash_empty" => {let all=command=="agent_project_trash_empty";tokio::task::spawn_blocking(move||{let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_trash::purge(&store,&args,all)}).await.map_err(|e|e.to_string())?},
         "agent_project_trash_list" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_trash::list(&store)},
         "agent_project_restore" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_trash::move_project(&store,&text(&args,"projectId")?,None,true)},
@@ -441,6 +444,7 @@ pub(crate) async fn dispatch(
             if status!="succeeded" || output["applied"]!=true{return Err("只能撤销已确认写入成功的文件修改".into());}
             let directory:String=store.conn.query_row("SELECT project_directory FROM agent_tasks WHERE response_id=?1 AND session_id=?2",params![response,session],|r|r.get(0)).map_err(|_|"任务目录不可核对")?;
             let review=crate::agent_runtime::review(&store,&run)?;
+            let directory=if review["rootId"].as_str().is_some_and(|id|id!="main") {let project=crate::agent_project_roots::session_project(&store,&session)?;let current=crate::agent_project_roots::resolve(&store,&project,&review)?;if review["workspaceDirectory"]!=current{return Err("目录关联已变化，不能撤销".into());}current}else{directory};
             let root=std::sync::Arc::new(cap_std::fs::Dir::open_ambient_dir(&directory,cap_std::ambient_authority()).map_err(|_|"任务目录不可访问")?);
             let result=crate::agent_actions::undo_file(root,&directory,&review)?;
             store.conn.execute("UPDATE agent_reviews SET review=json_set(review,'$.undoneAt',?2) WHERE run_id=?1",params![run,now()]).map_err(|e|e.to_string())?;
@@ -589,7 +593,7 @@ pub(crate) async fn dispatch(
             tokio::task::spawn_blocking(move || {
                 let store=core.store.lock().map_err(|e|e.to_string())?;
                 if crate::agent_account::owner(&store)?!=account{return Err("账号已切换，请重新打开项目数据".into());}
-                let directory:String=store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM agent_project_trash WHERE project_id=?1)",[project],|r|r.get(0)).map_err(|_|"项目不存在或已在回收站")?;
+                let directory:String=crate::agent_project_roots::resolve(&store,&project,&args)?;
                 let root=cap_std::fs::Dir::open_ambient_dir(directory,cap_std::ambient_authority()).map_err(|_|"项目目录不可访问")?;
                 crate::agent_actions::recycle_entry(&root,&action,&value,confirmed)
             }).await.map_err(|_|"回收站操作失败".to_string())?
@@ -597,7 +601,7 @@ pub(crate) async fn dispatch(
         "agent_project_entry_create" => {
             let project=text(&args,"projectId")?;let parent=text(&args,"parent")?;let name=text(&args,"name")?;
             let directory=match args["kind"].as_str(){Some("directory")=>true,Some("file")=>false,_=>return Err("无效的创建类型".into())};
-            let root_path={let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1",[&project],|r|r.get::<_,String>(0)).map_err(|_|"项目不存在")?};
+            let root_path={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_roots::resolve(&store,&project,&args)?};
             tokio::task::spawn_blocking(move ||{
                 let root=cap_std::fs::Dir::open_ambient_dir(root_path,cap_std::ambient_authority()).map_err(|_|"项目目录不可访问")?;
                 crate::agent_actions::create_entry(&root,&parent,&name,directory)?;
@@ -607,7 +611,7 @@ pub(crate) async fn dispatch(
         "agent_project_file_save" => {
             let project=text(&args,"projectId")?;let path=text(&args,"path")?;let content=args["content"].as_str().ok_or("缺少文件内容")?.to_owned();let expected=text(&args,"sha256")?;
             if content.len()>131072 || content.contains('\0'){return Err("仅可保存不超过128 KiB的UTF-8文本".into());}
-            let directory={let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1",[&project],|r|r.get::<_,String>(0)).map_err(|_|"项目不存在")?};
+            let directory={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_roots::resolve(&store,&project,&args)?};
             tokio::task::spawn_blocking(move ||{
                 let root=std::sync::Arc::new(cap_std::fs::Dir::open_ambient_dir(&directory,cap_std::ambient_authority()).map_err(|_|"项目目录不可访问")?);
                 let flag=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -619,7 +623,7 @@ pub(crate) async fn dispatch(
         }
         "agent_project_browse" => {
             let project=text(&args,"projectId")?;
-            let directory={let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1",[&project],|r|r.get::<_,String>(0)).map_err(|_|"项目不存在")?};
+            let directory={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_roots::resolve(&store,&project,&args)?};
             let action=args["action"].as_str().unwrap_or("list");
             let tool=match action {"edit"=>"editor","list"=>"list_directory","read"=>"read_file","image"=>"image",_=>return Err("不支持的浏览操作".into())};
             let mut request=json!({"path":args.get("path").cloned().unwrap_or(json!("."))});

@@ -23,6 +23,7 @@ pub(crate) fn definitions() -> Vec<Value> {
     values.push(crate::agent_context_policy::group_definition());
     item["properties"]["path"]["maxLength"]=json!(1024);
     values.push(json!({"type":"function","function":{"name":"read_files","description":"批量读取1–8个已知相关文件，files沿用read_file参数。逐项status和result/error；部分失败不代表全部失败。deferred是未返回项的续读参数；各nextRead仅在缺少相关内容时使用。sha256校验版本，非跨文件原子快照。","parameters":{"type":"object","properties":{"files":{"type":"array","minItems":1,"maxItems":8,"items":item}},"required":["files"],"additionalProperties":false}}}));
+    for tool in &mut values {if crate::agent_project_roots::scoped_tool(tool["function"]["name"].as_str().unwrap_or("")){tool["function"]["parameters"]["properties"]["rootId"]=json!({"type":"string","description":"工作目录标识，省略为 main 主目录；只使用系统提供的目录标识"});}}
     values
 }
 pub(crate) fn title(name: &str) -> &str {

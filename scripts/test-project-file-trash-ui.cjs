@@ -2,7 +2,7 @@ const fs=require('fs'),assert=require('assert/strict'),{JSDOM}=require('jsdom');
 const dom=new JSDOM('<main id="agent-main"></main><section id="keeper-account"></section><section id="keeper-settings"></section>',{runScripts:'outside-only',url:'http://localhost'}),w=dom.window,d=w.document;
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};w.eval(fs.readFileSync('ui/vendor/ace/ace.js','utf8'));w.eval(fs.readFileSync('ui/project-browser.js','utf8'));
 let allowed=false,removed=false,restored=false,calls=[],confirmations=0;w.uiConfirm=async()=>{confirmations++;return allowed};
-const browser=w.createKeeperProjectBrowser({agent:{identityEpoch:0,ownerKey:'test'},invoke:async(command,args)=>{
+const browser=w.createKeeperProjectBrowser({agent:{identityEpoch:0,ownerKey:'test'},invoke:async(command,args)=>{if(command==='agent_project_roots')return [{id:'main',name:'主目录',directory:'/tmp',primary:true}];
  calls.push({command,args});if(command==='agent_project_entry_trash'){if(args.action==='delete'){removed=true;return {deleted:true}}if(args.action==='restore'){restored=true;removed=false;return {restored:true}}return {entries:removed?[{id:'one',path:'sub',type:'directory'}]:[]};}
  return {entries:removed?[]:[{name:'sub',type:'directory'},{name:'a.txt',type:'file',size:1}]};
 }});const tick=()=>new Promise(r=>setImmediate(r));

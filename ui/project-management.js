@@ -5,7 +5,18 @@
   const label=document.createElement('label');label.textContent='项目名称';
   const name=document.createElement('input');name.type='text';name.value=project.name;name.maxLength=80;name.required=true;label.append(name);
   const path=document.createElement('p');path.className='keeper-project-path';path.textContent=project.directory;
-  const hint=document.createElement('p');hint.className='keeper-project-hint';hint.textContent='项目在本机账户间共享。'+(deleteOnly?'':'保存名称时会同步重命名项目目录。')+'删除时将项目、全部会话（包括归档、回收站及其他本机账户的会话）和磁盘文件移入项目回收站，可整项恢复。执行中的会话须先停止。';
+  const hint=document.createElement('p');hint.className='keeper-project-hint';hint.textContent='项目在本机账户间共享。'+(deleteOnly?'':'保存名称时会同步重命名项目目录。')+'删除时将项目、全部会话（包括归档、回收站及其他本机账户的会话）和磁盘文件移入项目回收站，可整项恢复。执行中的会话须先停止。附加目录只解除关联，不删除其磁盘文件。';
+  const roots=document.createElement('section');roots.className='keeper-project-roots';
+  const rootsTitle=document.createElement('h3');rootsTitle.textContent='工作目录';
+  const rootsList=document.createElement('div'),rootName=document.createElement('input'),rootPath=document.createElement('input'),add=document.createElement('button');
+  rootName.placeholder='目录名称，例如 CIS';rootName.maxLength=40;rootName.setAttribute('aria-label','关联目录名称');
+  rootPath.placeholder='Keeper 主机上的已有目录绝对路径';rootPath.setAttribute('aria-label','关联目录路径');
+  add.type='button';add.className='btn';add.textContent='关联目录';
+  const rootHint=document.createElement('p');rootHint.className='keeper-project-hint';rootHint.textContent='附加目录只建立关联；取消关联或删除项目不会删除附加目录文件。运行任务时不能修改关联。';
+  roots.append(rootsTitle,rootsList,rootName,rootPath,add,rootHint);
+  async function renderRoots(){const values=await invoke('agent_project_roots',{projectId:project.id});rootsList.replaceChildren();for(const root of values){const row=document.createElement('div');row.className='keeper-project-root-row';const info=document.createElement('span');info.textContent=root.name+' · '+root.directory;info.title=root.directory;row.append(info);if(!root.primary){const removeRoot=document.createElement('button');removeRoot.type='button';removeRoot.className='btn';removeRoot.textContent='取消关联';removeRoot.onclick=()=>changeRoot({action:'remove',rootId:root.id});row.append(removeRoot);}rootsList.append(row);}}
+  async function changeRoot(args){if(busy)return;busy=true;roots.querySelectorAll('button').forEach(b=>b.disabled=true);try{await invoke('agent_project_root_change',{projectId:project.id,...args});await onChanged(false);await renderRoots();status.textContent='目录关联已更新';}catch(e){status.textContent=String(e);}finally{busy=false;roots.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+  add.onclick=()=>changeRoot({action:'add',name:rootName.value,directory:rootPath.value});
   const confirmLabel=document.createElement('label');confirmLabel.className='keeper-dialog-check';const confirmed=document.createElement('input');confirmed.type='checkbox';confirmLabel.append(confirmed,document.createTextNode('我确认将项目、全部会话和文件移入回收站'));
   const status=document.createElement('p');status.className='keeper-dialog-status';status.setAttribute('role','status');
   const actions=document.createElement('div');actions.className='keeper-project-actions';
@@ -21,7 +32,7 @@
   if(save)save.classList.add('primary');
   heading.id='keeper-project-dialog-title';dialog.setAttribute('aria-labelledby',heading.id);
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-  dialog.addEventListener('close',()=>dialog.remove());dialog.append(heading);if(!deleteOnly)dialog.append(label);dialog.append(path,hint,confirmLabel,status,actions);document.body.append(dialog);dialog.showModal();(deleteOnly?confirmed:name).focus();
+  dialog.addEventListener('close',()=>dialog.remove());dialog.append(heading);if(!deleteOnly)dialog.append(label);dialog.append(path,hint);if(!deleteOnly)dialog.append(roots);dialog.append(confirmLabel,status,actions);document.body.append(dialog);dialog.showModal();(deleteOnly?confirmed:name).focus();if(!deleteOnly)renderRoots().catch(e=>status.textContent=String(e));
  };
  function confirmPermanent(projects,all){
   return new Promise(resolve=>{
