@@ -50,8 +50,11 @@ jobs:
 
       - name: Install Rust (nightly with standard library sources)
         if: matrix.os-name == 'windows'
-        uses: dtolnay/rust-toolchain@nightly
+        # Pin the toolchain verified by v0.0.152. Newer nightly currently fails
+        # linking the Windows 7 build-std target with unresolved core ___fastfail.
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: nightly-2026-12-08
           components: rust-src
 
       - name: Rust cache
@@ -66,13 +69,13 @@ jobs:
 
       - name: Test Windows repository process cleanup
         if: matrix.os-name == 'windows'
-        run: cargo +nightly test --locked --lib sync_process::tests
+        run: cargo +nightly-2026-12-08 test --locked --lib sync_process::tests
 
       - name: Build Windows 7-compatible release binary
         if: matrix.os-name == 'windows'
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo +nightly build --release --locked -Z build-std=std,panic_abort --target ${{ matrix.rust-target }}
+        run: cargo +nightly-2026-12-08 build --release --locked -Z build-std=std,panic_abort --target ${{ matrix.rust-target }}
 
       - name: Stage release binary
         shell: bash
