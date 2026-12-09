@@ -13,6 +13,37 @@ fn records(s: &Store, project: &str) -> Result<Value, String> {
         .map(|v| serde_json::from_str(&v).map_err(|e| e.to_string()))
         .unwrap_or_else(|| Ok(json!({})))
 }
+fn same_camera(a: &Value, b: &Value) -> bool {
+    ["longitude", "latitude", "height", "heading", "tilt"].iter().all(|key| {
+        a[key].as_f64().zip(b[key].as_f64()).is_some_and(|(x,y)|
+            x.is_finite() && y.is_finite() && (x-y).abs() <= if *key=="height" {0.001} else {0.0000001})
+    })
+}
+fn clean_viewport(value: &Value) -> Result<Value, String> {
+    for (key,min,max) in [("longitude",-180.,180.),("latitude",-90.,90.),("height",20.,100_000_000.),("heading",-360.,360.),("tilt",0.,75.)] {
+        if !value["camera"][key].as_f64().is_some_and(|x|x.is_finite() && x>=min && x<=max) { return Err("无效视野相机".into()); }
+    }
+    if !value["source"].as_u64().is_some_and(|n|n<=1) || !["width","height"].iter().all(|k|value[k].as_u64().is_some_and(|n|(1..=32768).contains(&n))) {return Err("无效视野尺寸或影像源".into());}
+    let mut result=json!({"camera":value["camera"],"source":value["source"],"width":value["width"],"height":value["height"],"crs":"EPSG:4326","coverage":value["coverage"]});
+    if value["coverage"]!="full" {
+        if !matches!(value["coverage"].as_str(),Some("partial"|"unsupported")){return Err("无效视野覆盖状态".into());}
+        result["reason"]=json!(value["reason"].as_str().unwrap_or("视野范围不可用").chars().take(200).collect::<String>());
+        return Ok(result);
+    }
+    let points=value["footprint"].as_array().filter(|a|(4..=33).contains(&a.len())).ok_or("无效视野边界")?;
+    if points.first()!=points.last(){return Err("视野边界未闭合".into());}
+    let mut bounds=[180.0_f64,90.0,-180.0,-90.0];
+    for p in points {
+        let p=p.as_array().filter(|a|a.len()==2).ok_or("无效视野坐标")?;
+        let x=p[0].as_f64().filter(|x|x.is_finite() && (-180.0..=180.0).contains(x)).ok_or("无效视野经度")?;
+        let y=p[1].as_f64().filter(|y|y.is_finite() && (-85.05112878..=85.05112878).contains(y)).ok_or("无效视野纬度")?;
+        bounds[0]=bounds[0].min(x);bounds[1]=bounds[1].min(y);bounds[2]=bounds[2].max(x);bounds[3]=bounds[3].max(y);
+    }
+    if bounds[2]-bounds[0]>=180. || bounds[0]>=bounds[2] || bounds[1]>=bounds[3] {return Err("视野范围无效或跨日期变更线".into());}
+    let given=value["bounds"].as_array().filter(|a|a.len()==4).ok_or("缺少视野范围")?;
+    if given.iter().zip(bounds).any(|(a,b)|a.as_f64().is_none_or(|a|!a.is_finite() || (a-b).abs()>1e-8)){return Err("视野边界与范围不一致".into());}
+    result["bounds"]=json!(bounds);result["footprint"]=value["footprint"].clone();Ok(result)
+}
 pub(crate) fn views(s: &Store, project: &str, scene: &Value) -> Result<Value, String> {
     let values = records(s, project)?;
     let mut result = Vec::new();
@@ -25,6 +56,11 @@ pub(crate) fn views(s: &Store, project: &str, scene: &Value) -> Result<Value, St
             && v["layerRevision"] == scene["revision"]
             && v["layerCameraCommandRevision"] == scene["cameraCommandRevision"]
             && now() - v["reportedAt"].as_i64().unwrap_or(0) <= LEASE_MS;
+        let viewport_current=report_current && now()-v["reportedAt"].as_i64().unwrap_or(0)<=10_000
+            && v["viewport"]["coverage"]=="full" && v["viewport"]["source"]==scene["layers"]["source"]
+            && same_camera(&v["viewport"]["camera"],&scene["camera"]);
+        v["viewportCurrent"]=json!(viewport_current);
+        if !viewport_current {v["viewport"]=Value::Null;}
         v["windowId"] = json!(id);
         v["online"] = json!(fresh);
         v["sceneApplied"] = json!(applied);
@@ -143,6 +179,7 @@ pub(crate) fn report(
                     v["layers"] = json!(clean);
                     v["layerRevision"] = scene["revision"].clone();
                     v["layerCameraCommandRevision"] = scene["cameraCommandRevision"].clone();
+                    v["viewport"]=match args.get("viewport").filter(|v|!v.is_null()) {Some(value)=>clean_viewport(value)?,None=>Value::Null};
                     v["reportedAt"] = json!(now());
                 }
                 _ => return Err("未知窗口报告阶段".into()),

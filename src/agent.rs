@@ -5,7 +5,10 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-async fn ensure_default_mcps(core: &AppState) {
+async fn ensure_default_mcps(core: &Arc<AppState>,sink:Arc<dyn crate::EventSink>) {
+    if let Err(error)=crate::cis_agents::ensure(core,sink.clone()).await{crate::log_error(&format!("CIS智能体目录同步失败：{error}"));}
+    if let Err(error)=crate::cis_mcps::ensure(core,sink).await {crate::log_error(&format!("公共MCP目录同步失败：{error}"));}
+
     let (map, search) = tokio::join!(crate::agent_map_mcp::ensure(core), crate::agent_search_mcp::ensure(core));
     if let Err(error) = map { crate::log_error(&format!("默认地图 MCP 初始化失败：{error}")); }
     if let Err(error) = search { crate::log_error(&format!("默认搜索 MCP 初始化失败：{error}")); }
@@ -230,8 +233,11 @@ fn detail(store: &Store, session: &str) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     let mut runs=runs;for run in &mut runs {run["review"]=crate::agent_runtime::review(store,run["id"].as_str().unwrap())?;}
     let pending:bool=store.conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_model_pending WHERE session_id=?1)",[session],|r|r.get(0)).map_err(|e|e.to_string())?;
-    let model=crate::model::session_config(store,session)?;
-    Ok(json!({"sessionId":session,"agentProfile":crate::agent_profiles::selected(store,session)?,"agentProfiles":crate::agent_profiles::list(store,session)?,"contextPolicy":crate::model::context_policy(store,session)?,"executionBudget":crate::agent_runtime::session_budget(store,session)?,"session":session_info,"securityMode":crate::agent_security::mode(store,session),"model":model,"messages":messages,"draftAttachments":crate::agent_attachments::draft(store,session)?,"replyGroups":groups,"runs":runs,"tasks":crate::agent_runtime::tasks(store,session)?,"modelConnected":model["enabled"]==true && model["hasApiKey"]==true,"modelPending":pending,"stopRequested":store.conn.query_row("SELECT stop_requested FROM agent_model_pending WHERE session_id=?1",[session],|r|r.get::<_,bool>(0)).unwrap_or(false),"streamingMessageId":store.conn.query_row("SELECT message_id FROM agent_model_pending WHERE session_id=?1",[session],|r|r.get::<_,String>(0)).unwrap_or_default()}))
+    let profiles=crate::agent_profiles::list(store,session)?;
+    let selected=store.get_setting(&format!("agent_profile:{session}"))?.unwrap_or_default();
+    let profile=crate::agent_profiles::selected_from(&profiles,&selected)?;
+    let model=crate::model::session_config_with_profile(store,session,&profile)?;
+    Ok(json!({"sessionId":session,"agentProfile":profile,"agentProfiles":profiles,"contextPolicy":crate::model::context_policy_with_model(store,session,&model)?,"executionBudget":crate::agent_runtime::session_budget(store,session)?,"session":session_info,"securityMode":crate::agent_security::mode(store,session),"model":model,"messages":messages,"draftAttachments":crate::agent_attachments::draft(store,session)?,"replyGroups":groups,"runs":runs,"tasks":crate::agent_runtime::tasks(store,session)?,"modelConnected":model["enabled"]==true && model["hasApiKey"]==true,"modelPending":pending,"stopRequested":store.conn.query_row("SELECT stop_requested FROM agent_model_pending WHERE session_id=?1",[session],|r|r.get::<_,bool>(0)).unwrap_or(false),"streamingMessageId":store.conn.query_row("SELECT message_id FROM agent_model_pending WHERE session_id=?1",[session],|r|r.get::<_,String>(0)).unwrap_or_default()}))
 }
 fn host_snapshot(store: &Store, host_id: &str) -> Result<Value, String> {
     let h = store.get_host(host_id)?;
@@ -384,6 +390,7 @@ fn launch_model(core:Arc<AppState>,session:String,response_id:String,cancel_rx:t
                         store.conn.execute("UPDATE agent_messages SET content=?2,model_metadata=json_set(model_metadata,'$.presentation',json(?4)) WHERE id=?1 AND session_id=?3",params![response_id,content,model_session,presentation.to_string()]).map_err(|e|e.to_string())?;
                         progress_sink.emit_json("agent-model-stream",json!({"sessionId":model_session,"messageId":response_id,"content":content,"presentation":presentation}));Ok(())
                     }).await;
+                    let mut completion=Value::Null;
                     if let Ok(store)=model_core.store.lock(){
                         if let Ok(tx)=store.conn.unchecked_transaction(){
                             let status=match &response{Ok(crate::model::ReplyFinish::Complete)=>"complete",Ok(crate::model::ReplyFinish::Stopped)=>"stopped",Err(_)=>"failed"};
@@ -394,11 +401,15 @@ fn launch_model(core:Arc<AppState>,session:String,response_id:String,cancel_rx:t
                             let _=store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.taskReasonCode',CASE WHEN ?2='error' THEN COALESCE(json_extract(model_metadata,'$.taskReasonCode'),'error') ELSE ?2 END) WHERE id=?1",params![response_id,reason_code]);
                             let _=crate::agent_runtime::finish(&store,&model_session,&response_id,status);
                             let result=match response{Ok(_)=>Ok(()),Err(error)=>message(&store,&model_session,"error",&error).and_then(|_|{store.conn.execute("UPDATE agent_messages SET model_metadata=json_object('responseId',?2) WHERE rowid=(SELECT MAX(rowid) FROM agent_messages WHERE session_id=?1 AND role='error')",params![model_session,response_id]).map(|_|()).map_err(|e|e.to_string())})};
-                            if result.is_ok(){let _=store.conn.execute("DELETE FROM agent_model_pending WHERE session_id=?1",[&model_session]);let _=tx.commit();}
+                            if result.is_ok(){
+                                let _=store.conn.execute("DELETE FROM agent_model_pending WHERE session_id=?1",[&model_session]);
+                                let outcome=store.conn.query_row("SELECT json_extract(model_metadata,'$.taskOutcome.status') FROM agent_messages WHERE id=?1",[&response_id],|r|r.get::<_,Option<String>>(0)).ok().flatten();
+                                if tx.commit().is_ok(){completion=json!({"sessionId":model_session,"responseId":response_id,"status":status,"outcome":outcome});}
+                            }
                         }
                     }
                     if let Ok(mut active)=model_core.model_cancellations.lock(){active.remove(&response_id);}
-                    sink.emit_json("agent-model-finished",json!({"sessionId":model_session}));
+                    sink.emit_json("agent-model-finished",if completion.is_null(){json!({"sessionId":model_session})}else{completion});
                 });
 }
 pub(crate) async fn dispatch(
@@ -466,7 +477,9 @@ pub(crate) async fn dispatch(
         "agent_cis_models_refresh" => crate::cis_models::refresh(&core).await,
         "agent_history_backup" => {let core=core.clone();tokio::task::spawn_blocking(move ||{let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_backup::export(&store)}).await.map_err(|_|"备份失败".to_string())?}
         "agent_plugin_preview" | "agent_plugin_install" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_plugins::dispatch(&store,&args,command=="agent_plugin_install")},
-        "agent_mcp_list" => {ensure_default_mcps(&core).await;let store=core.store.lock().map_err(|e|e.to_string())?;core.mcp_pool.annotate(&crate::agent_account::owner(&store)?,crate::agent_mcp::list(&store)?)}
+        "agent_cis_agents_refresh" => {crate::cis_agents::refresh(&core).await?;Ok(json!({"synced":true}))},
+        "agent_cis_mcps_refresh" => {crate::cis_mcps::refresh(&core,true).await?;let store=core.store.lock().map_err(|e|e.to_string())?;core.mcp_pool.annotate(&crate::agent_account::owner(&store)?,crate::agent_mcp::list(&store)?)},
+        "agent_mcp_list" => {ensure_default_mcps(&core,sink.clone()).await;let store=core.store.lock().map_err(|e|e.to_string())?;core.mcp_pool.annotate(&crate::agent_account::owner(&store)?,crate::agent_mcp::list(&store)?)}
         "agent_mcp_disconnect" => {core.mcp_pool.clear()?;let store=core.store.lock().map_err(|e|e.to_string())?;core.mcp_pool.annotate(&crate::agent_account::owner(&store)?,crate::agent_mcp::list(&store)?)}
         "agent_mcp_save" => {let store=core.store.lock().map_err(|e|e.to_string())?;let result=crate::agent_mcp::save(&store,&args)?;core.mcp_pool.clear()?;Ok(result)}
         "agent_mcp_tools" => {let store=core.store.lock().map_err(|e|e.to_string())?;let result=crate::agent_mcp::selection(&store,&text(&args,"id")?,&args["tools"])?;core.mcp_pool.clear()?;Ok(result)}
@@ -479,7 +492,7 @@ pub(crate) async fn dispatch(
             if crate::agent_account::owner(&store)?!=owner {return Err("账号已切换，请重试".into());}
             if !crate::agent_mcp::list(&store)?.as_array().unwrap().iter().any(|current|current==&server){return Err("MCP 服务配置已变更，请重试".into());}
             let updated=store.conn.execute("UPDATE agent_mcp_servers SET tools=?1,enabled=1 WHERE id=?2 AND owner_key=?3 AND command=?4 AND args=?5 AND transport=?6 AND environment_revision=?7 AND project_ids=?8",params![json!(tools).to_string(),id,owner,server["command"].as_str().unwrap(),server["args"].to_string(),server["transport"].as_str().unwrap(),server["environmentRevision"].as_str().unwrap_or(""),server["projectIds"].to_string()]).map_err(|e|e.to_string())?;
-            if updated!=1{return Err("MCP 服务配置已变更，请重试".into());}crate::agent_map_mcp::user_changed(&store,&id)?;crate::agent_search_mcp::user_changed(&store,&id)?;core.mcp_pool.clear()?;crate::agent_mcp::list(&store)
+            if updated!=1{return Err("MCP 服务配置已变更，请重试".into());}crate::cis_mcps::user_enabled(&store,&id,true)?;crate::agent_map_mcp::user_changed(&store,&id)?;crate::agent_search_mcp::user_changed(&store,&id)?;core.mcp_pool.clear()?;crate::agent_mcp::list(&store)
         }
         "agent_model_config" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::model::config(&store)}
         "agent_library_skill_save" | "agent_library_skill_read" => {
@@ -529,10 +542,12 @@ pub(crate) async fn dispatch(
             let session=text(&args,"sessionId")?;require_session(&store,&session)?;let id=text(&args,"id")?;
             let pending:bool=store.conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_model_pending WHERE session_id=?1)",[&session],|r|r.get(0)).map_err(|e|e.to_string())?;
             if pending{return Err("当前会话正在生成回复，完成后才能切换模型".into());}
-            if !crate::agent_profiles::selected(&store,&session)?.is_null(){return Err("请编辑智能体的模型，或先切换为通用助手".into());}
             let config=crate::model::config(&store)?;
             if !config["servers"].as_array().unwrap().iter().any(|s|s["id"]==id && s["enabled"]==true && s["hasApiKey"]==true){return Err("该服务未启用或未配置 API Key，请重新选择".into());}
-            store.conn.execute("UPDATE agent_sessions SET server_id=?2 WHERE id=?1",params![session,id]).map_err(|e|e.to_string())?;detail(&store,&session)
+            let tx=store.conn.unchecked_transaction().map_err(|e|e.to_string())?;
+            store.conn.execute("UPDATE agent_sessions SET server_id=?2 WHERE id=?1",params![session,id]).map_err(|e|e.to_string())?;
+            store.set_setting(&format!("agent_model_override:{session}"),"true")?;
+            tx.commit().map_err(|e|e.to_string())?;detail(&store,&session)
         }
         "agent_model_select" => {let store=core.store.lock().map_err(|e|e.to_string())?;crate::model::select(&store,&text(&args,"id")?)}
         "agent_speech_status" => crate::agent_speech::status().await,
@@ -544,7 +559,7 @@ pub(crate) async fn dispatch(
             Ok(value)
         }
         "agent_bootstrap" => {
-            ensure_default_mcps(&core).await;
+            ensure_default_mcps(&core,sink.clone()).await;
             let store = core.store.lock().map_err(|e| e.to_string())?;
             let page=crate::agent_history::list(&store,&json!({}))?;
             let pinned=crate::agent_history::list(&store,&json!({"pinned":true,"limit":100}))?;

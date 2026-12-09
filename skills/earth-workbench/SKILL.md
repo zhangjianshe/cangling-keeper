@@ -13,9 +13,15 @@ description: 在 Keeper 三维地球中定位、叠加项目图片与 GeoJSON、
 - earth_get_selection：读取地球选点、矢量属性或测量结果。地名不等同于精确坐标。
 - earth_get_view：读取相机、businessLayers、imageLayers、revision、cameraCommandRevision 以及各窗口 windows 确认。
 
+## 行政区划边界
+
+用户要求某地行政边界时，优先使用本轮声明的 Cangling Map MCP `search_administrative_regions`（地市 level=5，县区 level=6），再以真实 regionId/revision 调用 `get_administrative_region`。直接下载其 geojsonUrl 到项目 resources/vectors，并校验返回的字节数和SHA256；不要手抄坐标。不可通过猜测行政代码、URL或遍历404代替已提供的区划工具。地市边界不等于请求所有下辖县区，不自行扩大任务。
+
+如果自定义智能体未关联区划工具，应说明缺少工具关联；不猜测其他MCP工具名或下载地址。用户明确同意外部后备源后，才使用有文档的外部接口，并核实坐标系，不能把未核验的数据称为WGS84。
+
 ## GeoJSON 矢量
 
-通过 earth_add_geojson_layer 的 path 加载项目相对路径。数据须为 WGS84，经度在前、纬度在后；投影坐标先用 GDAL/OGR 转换。支持点、线、多边形及 Multi 类型，多边形仅显示边界，不填充。
+通过 earth_add_geojson_layer 的 path 加载项目相对路径。数据须为 WGS84，经度在前、纬度在后；投影坐标先用 GDAL/OGR 转换。支持点、线、多边形及 Multi 类型，多边形支持保留孔洞的贴地填充。可在工具参数中传入 `style: {"fillColor":"#2563eb","fillOpacity":0.35,"strokeColor":"#2563eb"}` 设置蓝色半透明填充；不传样式时保留原来的轮廓显示。
 原生渲染器转换为 ECEF 并自动按范围、视距和预算细分。二维坐标采样 DEM 贴地；第三维为绝对椭球高，不能为贴地效果随意补零。工具错误时检查数据，不绕过验证。
 
 ## 图片与下载

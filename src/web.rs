@@ -155,7 +155,10 @@ async fn run(address: SocketAddr, data_dir: PathBuf, open: bool, https_address: 
         .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "pid": std::process::id() })) }))
         .route("/api/events", get(events_socket))
         .route("/api/earth/events", get(earth_events))
+        .route("/api/earth/segment",post(earth_segment).layer(DefaultBodyLimit::max(9*1024*1024)))
+        .route("/api/earth/segmentation/{id}/{kind}",get(earth_segmentation_asset))
         .route("/api/earth/images/{id}",get(earth_image))
+        .route("/api/cis/public-data/exports/{session}/{id}",get(cis_public_data_export))
         .route("/api/earth/models/{id}",get(earth_model))
         .route("/api/history/restore",post(restore_history).layer(DefaultBodyLimit::max(32*1024*1024)))
         .route("/api/projects/upload",post(upload_project_file).layer(DefaultBodyLimit::max(64*1024*1024)))
@@ -210,6 +213,22 @@ async fn run(address: SocketAddr, data_dir: PathBuf, open: bool, https_address: 
     crate::agent_actions::shutdown();
     crate::sync_process::shutdown();
     result
+}
+
+async fn cis_public_data_export(ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,State(state):State<WebState>,AxumPath((session,id)):AxumPath<(String,String)>,axum::extract::Query(query):axum::extract::Query<crate::cis_mcp_exports::DownloadQuery>)->Response {
+ if authorize_root_install(peer,&headers).is_err() || headers.get("sec-fetch-site").and_then(|v|v.to_str().ok()).is_some_and(|v|!matches!(v,"same-origin"|"none")){return StatusCode::FORBIDDEN.into_response();}
+ let result=state.core.store.lock().map_err(|_|"存储不可用".to_string()).and_then(|store|crate::cis_mcp_exports::saved(&store,&session,&id,&query));
+ match result{Ok(bytes)=>Response::builder().header(header::CONTENT_TYPE,"text/csv; charset=utf-8").header(header::CACHE_CONTROL,"no-store").header("X-Content-Type-Options","nosniff").header("Cross-Origin-Resource-Policy","same-origin").header(header::CONTENT_DISPOSITION,format!("attachment; filename=\"public-data-{id}.csv\"")).body(Body::from(bytes)).unwrap_or_else(|_|StatusCode::INTERNAL_SERVER_ERROR.into_response()),Err(_)=>StatusCode::NOT_FOUND.into_response()}
+}
+
+async fn earth_segment(ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,State(state):State<WebState>,Json(args):Json<Value>)->InvokeResponse {
+ if authorize_root_install(peer,&headers).is_err() || headers.get("sec-fetch-site").and_then(|v|v.to_str().ok()).is_some_and(|v|!matches!(v,"same-origin"|"none")){return fail(StatusCode::FORBIDDEN,"分割仅允许本机同源请求");}
+ match crate::agent_segmentation::segment(&state.core,&args).await{Ok(v)=>ok(v),Err(e)=>fail(StatusCode::BAD_REQUEST,e)}
+}
+async fn earth_segmentation_asset(ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,State(state):State<WebState>,AxumPath((id,kind)):AxumPath<(String,String)>)->Response {
+ if authorize_root_install(peer,&headers).is_err() || headers.get("sec-fetch-site").and_then(|v|v.to_str().ok()).is_some_and(|v|!matches!(v,"same-origin"|"none")){return StatusCode::FORBIDDEN.into_response();}
+ let result=state.core.store.lock().map_err(|_|"存储不可用".to_string()).and_then(|s|crate::agent_segmentation::asset(&s,&id,&kind));
+ match result{Ok((mime,data))=>Response::builder().header(header::CONTENT_TYPE,mime).header(header::CACHE_CONTROL,"no-store").header("X-Content-Type-Options","nosniff").header("Cross-Origin-Resource-Policy","same-origin").body(Body::from(data)).unwrap_or_else(|_|StatusCode::INTERNAL_SERVER_ERROR.into_response()),Err(_)=>StatusCode::NOT_FOUND.into_response()}
 }
 
 async fn earth_image(ConnectInfo(peer):ConnectInfo<SocketAddr>,headers:HeaderMap,State(state):State<WebState>,AxumPath(id):AxumPath<String>,uri:Uri)->Response {
@@ -752,7 +771,9 @@ async fn dispatch(state: &WebState, command: &str, args: Value) -> Result<Value,
                 store.set_setting(sync::SETTING_USER_ID, &data.user_id.to_string())?;
             }
             state.emit("keeper-account-changed",true);
+            let agent_core=core.clone();let agent_state=state.clone();tokio::spawn(async move{if crate::cis_agents::refresh(&agent_core).await.is_ok(){agent_state.emit("keeper-agent-catalog",true);}});
             let refresh_core=core.clone();let refresh_state=state.clone();tokio::spawn(async move{if crate::cis_models::refresh(&refresh_core).await.is_ok(){refresh_state.emit("keeper-model-catalog",true);}});
+            let mcp_core=core.clone();let mcp_state=state.clone();tokio::spawn(async move{if crate::cis_mcps::refresh(&mcp_core,true).await.is_ok(){mcp_state.emit("keeper-mcp-catalog",true);}});
             let _ = sync_now(core).await;
             let store = core.store.lock().map_err(|e| e.to_string())?;
             value(read_login_status(&store))

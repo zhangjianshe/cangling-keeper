@@ -49,10 +49,18 @@ pub(crate) fn config(store:&Store)->Result<Value,String>{
     let mut result=servers.iter().find(|v|v["id"]==active).cloned().unwrap_or(json!({"enabled":false,"hasApiKey":false,"baseUrl":DEFAULT_URL,"model":DEFAULT_MODEL,"supportsImages":false}));
     result["activeServerId"]=json!(active);result["servers"]=json!(servers);Ok(result)
 }
+fn session_model_id(store:&Store,session:&str,profile:&Value)->Result<String,String>{
+    let explicit=store.get_setting(&format!("agent_model_override:{session}"))?.as_deref()==Some("true");
+    if !explicit {if let Some(id)=profile["modelId"].as_str().filter(|id|!id.is_empty()){return Ok(id.to_owned());}}
+    store.conn.query_row("SELECT server_id FROM agent_sessions WHERE id=?1",[session],|r|r.get(0)).map_err(|e|e.to_string())
+}
 pub(crate) fn session_config(store:&Store,session:&str)->Result<Value,String>{
-    let all=config(store)?;
     let profile=crate::agent_profiles::selected(store,session)?;
-    let selected:String=if let Some(id)=profile["modelId"].as_str(){id.to_owned()}else{store.conn.query_row("SELECT server_id FROM agent_sessions WHERE id=?1",[session],|r|r.get(0)).map_err(|e|e.to_string())?};
+    session_config_with_profile(store,session,&profile)
+}
+pub(crate) fn session_config_with_profile(store:&Store,session:&str,profile:&Value)->Result<Value,String>{
+    let all=config(store)?;
+    let selected=session_model_id(store,session,profile)?;
     let mut result=all["servers"].as_array().unwrap().iter().find(|s|s["id"]==selected).cloned().unwrap_or(json!({"enabled":false,"hasApiKey":false,"name":"模型不可用","supportsImages":false}));
     result["activeServerId"]=json!(selected);result["defaultServerId"]=all["activeServerId"].clone();result["servers"]=all["servers"].clone();Ok(result)
 }
@@ -241,7 +249,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         let mut profile=if original.is_some(){metadata["agentProfile"].clone()}else{crate::agent_profiles::selected(&store,session)?};
         if !profile.is_null(){crate::agent_skill_library::normalize(&mut profile);}
         crate::agent_profiles::validate_snapshot(&profile)?;
-        let selected:String=if original.is_some(){text_field(&metadata,"serverId")?}else if let Some(id)=profile["modelId"].as_str(){id.to_owned()}else{store.conn.query_row("SELECT server_id FROM agent_sessions WHERE id=?1",[session],|r|r.get(0)).map_err(|e|e.to_string())?};
+        let selected=if original.is_some(){text_field(&metadata,"serverId")?}else{session_model_id(&store,session,&profile)?};
         let (url,current_model,key,provider)=credentials_for(&store,Some(&selected))?;
         let config=config(&store)?;let server=config["servers"].as_array().unwrap().iter().find(|s|s["id"]==selected && s["enabled"]==true && s["hasApiKey"]==true).ok_or("模型服务不可用")?;
         let model=if original.is_some(){
@@ -786,6 +794,9 @@ mod tests{
 
 pub(crate) fn context_policy(store:&Store,session:&str)->Result<Value,String>{
     let model=session_config(store,session)?;
+    context_policy_with_model(store,session,&model)
+}
+pub(crate) fn context_policy_with_model(store:&Store,session:&str,model:&Value)->Result<Value,String>{
     let model_limit=model["contextLimit"].as_u64().unwrap_or(32768).clamp(16384,1048576);
     let requested=store.get_setting(&format!("agent_context_budget:{session}"))?.and_then(|v|v.parse::<u64>().ok()).unwrap_or(model_limit);
     Ok(json!({"modelLimit":model_limit,"workingBudget":requested.min(model_limit),"requestedBudget":requested,"limitSource":"服务配置上限（不等于上游官方最大窗口）"}))
@@ -830,5 +841,22 @@ mod streaming_timeout_tests {
         let started=std::time::Instant::now();let bytes=client.get(url).send().await.unwrap().bytes().await.unwrap();
         assert_eq!(bytes.len(),4);assert!(started.elapsed()>std::time::Duration::from_millis(300));t.join().unwrap();
         let (url,t)=server(vec![600]);let error=client.get(url).send().await.unwrap().bytes().await.unwrap_err();assert!(error.is_timeout());t.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod session_model_override_tests {
+    use super::*;
+    #[test]
+    fn explicit_model_survives_agent_changes_and_other_sessions_keep_defaults(){
+        let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};
+        store.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,server_id TEXT); INSERT INTO agent_sessions VALUES ('one','qwen'),('two','qwen');").unwrap();
+        let profile=json!({"modelId":"inkling"});
+        assert_eq!(session_model_id(&store,"one",&profile).unwrap(),"inkling");
+        store.set_setting("agent_model_override:one","true").unwrap();
+        assert_eq!(session_model_id(&store,"one",&profile).unwrap(),"qwen");
+        assert_eq!(session_model_id(&store,"one",&json!({"modelId":"another"})).unwrap(),"qwen");
+        assert_eq!(session_model_id(&store,"one",&Value::Null).unwrap(),"qwen");
+        assert_eq!(session_model_id(&store,"two",&profile).unwrap(),"inkling");
     }
 }

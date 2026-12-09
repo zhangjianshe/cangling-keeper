@@ -30,6 +30,7 @@ fn idle(s: &Store, session: &str) -> Result<(), String> {
 }
 pub(crate) fn list(s: &Store, session: &str) -> Result<Value, String> {
     init(s)?;
+    crate::agent_mcp::migrate_profile_bindings(s)?;
     project(s, session)?;
     let owner = crate::agent_account::owner(s)?;
     let mut q = s
@@ -41,24 +42,23 @@ pub(crate) fn list(s: &Store, session: &str) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    Ok(json!(
-        rows.into_iter()
-            .map(|r| serde_json::from_str::<Value>(&r).map(|mut p| {
-                crate::agent_skill_library::normalize(&mut p);
-                p
-            }))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?
-    ))
+    let mut profiles=rows.into_iter().map(|r|serde_json::from_str::<Value>(&r).map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
+    profiles.retain(|p|p["cisManaged"]!=true || p["cisAvailable"]==true);
+    for p in &mut profiles {crate::agent_skill_library::normalize(p);crate::cis_agents::resolve_bindings(s,session,p)?;}
+    Ok(json!(profiles))
 }
 pub(crate) fn selected(s: &Store, session: &str) -> Result<Value, String> {
-    let all = list(s, session)?;
     let id = s
         .get_setting(&format!("agent_profile:{session}"))?
         .unwrap_or_default();
     if id.is_empty() {
         return Ok(Value::Null);
     }
+    let all = list(s, session)?;
+    selected_from(&all, &id)
+}
+pub(crate) fn selected_from(all: &Value, id: &str) -> Result<Value, String> {
+    if id.is_empty() { return Ok(Value::Null); }
     all.as_array()
         .unwrap()
         .iter()
@@ -104,7 +104,7 @@ pub(crate) fn options(s: &Store, session: &str) -> Result<Value, String> {
     )
 }
 // Icons are normalized by the client, then validated independently before storage.
-fn validate_icon(value: &Value) -> Result<String, String> {
+pub(crate) fn validate_icon(value: &Value) -> Result<String, String> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     if value.is_null() { return Ok(String::new()); }
     let icon = value.as_str().ok_or("图标必须为图片数据")?;
@@ -122,13 +122,14 @@ fn validate_icon(value: &Value) -> Result<String, String> {
 pub(crate) fn save(s: &Store, args: &Value) -> Result<Value, String> {
     let session = args["sessionId"].as_str().ok_or("缺少会话")?;
     let all = list(s, session)?;
+    if all.as_array().unwrap().iter().any(|p|p["id"]==args["id"] && p["cisManaged"]==true){return Err("此智能体由CIS管理，请在CIS‘我的智能体’中编辑".into());}
     let owner = crate::agent_account::owner(s)?;
     let project = project(s, session)?;
     let supplied = args["id"].as_str().unwrap_or("");
     if !supplied.is_empty() && !all.as_array().unwrap().iter().any(|p| p["id"] == supplied) {
         return Err("智能体不存在或无权修改".into());
     }
-    if supplied.is_empty() && all.as_array().unwrap().len() >= 100 {
+    if supplied.is_empty() && all.as_array().unwrap().iter().filter(|p| p["cisManaged"] != true).count() >= 100 {
         return Err("每个账户最多100个智能体".into());
     }
     let name = args["name"].as_str().unwrap_or("").trim();
@@ -207,6 +208,7 @@ pub(crate) fn delete(s: &Store, session: &str, id: &str, detach_sessions: bool) 
     if !all.as_array().unwrap().iter().any(|p| p["id"] == id) {
         return Err("智能体不存在".into());
     }
+    if all.as_array().unwrap().iter().any(|p|p["id"]==id && p["cisManaged"]==true){return Err("此智能体由CIS管理，请在CIS‘我的智能体’中删除".into());}
     let owner = crate::agent_account::owner(s)?;
     delete_owned(s,&owner,id,detach_sessions)
 }
@@ -271,6 +273,7 @@ pub(crate) fn validate_snapshot(p: &Value) -> Result<(), String> {
     {
         return Err("智能体快照无效".into());
     }
+    if p["cisManaged"]==true {if let Some(warning)=p["cisSyncWarning"].as_str(){return Err(warning.to_owned());}}
     validate_icon(&p["icon"])?;
     strings(&p["skills"])?;
     strings(&p["mcpTools"])?;

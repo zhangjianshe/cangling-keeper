@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const memory=()=>{const values=new Map();return {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)}};
+const frequencies=[];let disconnected=0;
+const audio={state:'running',currentTime:0,destination:{},createOscillator(){return {frequency:{set value(v){frequencies.push(v)}},connect(){},start(){},stop(){this.onended()},disconnect(){disconnected++}}},createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){disconnected++}}}};
+const c={window:{},sessionStorage:memory(),localStorage:memory()};vm.createContext(c);vm.runInContext(fs.readFileSync('ui/completion-sound.js','utf8'),c);
+const agent={ownerKey:'alice',selected:'a',sessions:[{id:'a'},{id:'b'}],approvalAudio:audio};
+let sound=c.window.createKeeperCompletionSound({agent});const event=(responseId,status='complete',sessionId='a',outcome)=>({responseId,status,sessionId,outcome});
+assert.equal(frequencies.length,0);sound.notify(event('one'));assert.deepEqual(frequencies,[523.25,659.25,783.99]);sound.notify(event('one'));assert.equal(frequencies.length,3);
+sound=c.window.createKeeperCompletionSound({agent});sound.notify(event('one'));assert.equal(frequencies.length,3,'refresh does not replay duplicates');
+sound.notify(event('two','failed','b'));assert.deepEqual(frequencies.slice(-3),[440,330,220]);
+sound.notify(event('three','complete','a','tests_failed'));assert.deepEqual(frequencies.slice(-3),[440,330,220]);
+for(const state of ['stopped','interrupted','model','pending_approval'])sound.notify(event(state,state));sound.notify(event('foreign','complete','other'));sound.notify({sessionId:'a'});assert.equal(frequencies.length,9);
+c.localStorage.setItem('keeper-approval-muted','true');sound.notify(event('muted'));assert.equal(frequencies.length,9);
+c.localStorage.setItem('keeper-approval-muted','false');audio.state='suspended';sound.notify(event('locked'));audio.state='running';sound.notify(event('locked'));assert.equal(frequencies.length,9,'no delayed surprise sound after audio unlock');
+agent.ownerKey='bob';agent.selected=null;agent.sessions=[];sound.notify(event('account'));assert.equal(frequencies.length,9);assert.equal(disconnected,18);
+console.log('PASS: success/failure tones, background session, stop silence, mute, duplicate/reload protection and account isolation');

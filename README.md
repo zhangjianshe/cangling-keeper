@@ -1076,3 +1076,7 @@ Qwen Next 各两次对照中，仅索引组均未加载；显式加载组一次�
 内置 Exa 官方 MCP，新账户自动注册，在当前账户全部项目中搜索网页、读取公开网页正文并引用来源，无需逐项目配置。
 已有连接和用户停用、编辑、删除操作会被保留；可在 MCP 设置中管理，首次离线不会阻止打开应用。
 接口、免费额度与使用方式见 [联网搜索说明](integrations/web-search/README.md)。
+
+### 地球屏幕影像分割
+
+地球工具栏“影像分割”支持文字、点选（Shift排除点）、框选，结果保存到项目tmp并可下载PNG/JSON。基于Grounding DINO+SAM2.1，文字推荐具体形状/颜色描述；输出为像素掩膜，未做地理配准。见 [部署与使用](integrations/earth-segmentation/README.md) 和 [真实地球截图验收](docs/evaluations/2026-12-08-earth-segmentation.md)。

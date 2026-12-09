@@ -1,0 +1,9 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),{JSDOM}=require('jsdom');
+const dom=new JSDOM(fs.readFileSync('ui/index.html','utf8'),{runScripts:'outside-only',url:'http://localhost'}),w=dom.window,d=w.document;
+w.eval(fs.readFileSync('ui/activity-view.js','utf8'));
+let selected,more=0;const now=Date.now(),agent={selected:'new',projects:[],sessions:[{id:'old',title:'旧会话',updatedAt:now-864000000},{id:'new',title:'新会话',updatedAt:now},{id:'trash',title:'删除',deletedAt:1,updatedAt:now}]};
+agent.history={recent:()=>agent.sessions,appendRecent:()=>more++};const row=s=>{const b=d.createElement('button');b.textContent=s.title;b.className='agent-session';b.setAttribute('aria-current',String(s.id===agent.selected));b.onclick=()=>selected=s.id;return b};
+let view=w.createKeeperActivityView({agent,sessionRow:row});const button=d.getElementById('agent-activity-toggle'),host=d.getElementById('agent-activity-list'),scroll=d.querySelector('.agent-navigation-sections');
+assert.equal(host.hidden,true);scroll.scrollTop=70;button.click();assert.equal(button.getAttribute('aria-pressed'),'true');assert.equal(host.hidden,false);assert.deepEqual([...host.querySelectorAll('button')].map(b=>b.textContent),['新会话','旧会话']);assert.deepEqual([...host.querySelectorAll('h3')].map(b=>b.textContent),['今天','更早']);host.querySelector('button').click();assert.equal(selected,'new');assert.equal(more,1);
+scroll.scrollTop=30;button.click();assert.equal(scroll.scrollTop,70);assert.equal(host.hidden,true);button.click();assert.equal(scroll.scrollTop,30);view=w.createKeeperActivityView({agent,sessionRow:row});assert.equal(host.hidden,false);
+agent.sessions=[];view.render();assert.equal(host.querySelector('.agent-nav-empty').textContent,'暂无会话');assert.equal(host.querySelectorAll('button').length,0);dom.window.close();console.log('PASS: activity toggle, latest-first grouping, selection, pagination hook, scroll restore, persistence and account clear');

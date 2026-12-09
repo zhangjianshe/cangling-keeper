@@ -1,0 +1,26 @@
+/* Semantic typography shared by conversation, settings, menus and dialogs.
+   Edit the scale in styles.css; do not introduce page-specific numeric sizes. */
+body,.agent-shell{font-family:var(--font-family-ui);font-size:var(--font-size-ui);line-height:1.6}
+button,input,select,textarea{font-family:inherit}
+.agent-shell{--agent-list-font-size:var(--font-size-ui)}
+:is(.agent-header,.agent-nav-button,.agent-project-name,.agent-session,.ctx-item,.repo-item,.settings-nav-item),
+:is(.modal-box,.dialog-box,.profiles-page,.keeper-settings) :is(input,textarea,select,.btn),
+.agent-compose-toolbar :is(button,#agent-profile-model-label),
+#agent-shell .agent-compose-toolbar :is(#agent-profile-picker,#agent-model-picker){font-size:var(--font-size-ui)}
+:is(.modal-box,.dialog-box,.profiles-page,.keeper-settings) label{font-size:var(--font-size-ui)}
+#agent-shell .agent-message:is(.user,.assistant),.agent-compose textarea,.agent-message-editor textarea{font-size:var(--font-size-body);line-height:1.75}
+:is(.agent-message-label,.agent-context-info,.agent-reply-number,.agent-reply-elapsed,.agent-message-time){font-size:var(--font-size-caption)}
+:is(.agent-model-tool,.agent-run,.agent-run-card,.agent-tool-card) pre,.agent-markdown pre,.agent-markdown pre code{font-size:var(--font-size-code);line-height:1.65}
+.agent-markdown :not(pre)>code{font-size:.9em}
+:is(.keeper-settings-header,.profiles-header,.profiles-page-header,.profiles-page) h1{font-size:var(--font-size-title);font-weight:600;line-height:1.4}
+:is(.modal-box,.dialog-box,.keeper-project-dialog) h2,.dialog-title,
+.keeper-settings h2,.profiles-page h2{font-size:var(--font-size-section);font-weight:600;line-height:1.5}
+.agent-markdown h1{font-size:var(--font-size-heading)}
+.agent-markdown h2{font-size:var(--font-size-title)}
+.agent-markdown h3{font-size:var(--font-size-section)}
+.agent-markdown :is(h4,h5,h6){font-size:var(--font-size-body)}
+#agent-shell .agent-welcome h1{font-size:var(--font-size-display)}
+.project-browser-editor,.skill-code-editor{font-size:var(--font-size-code)}
+
+:is(.history-row-menu,.project-context-menu,.agent-settings-menu,.ctx-menu) button,
+.agent-security-copy strong,.agent-model-option-name{font-size:var(--font-size-ui)}

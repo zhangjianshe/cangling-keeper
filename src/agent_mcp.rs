@@ -69,12 +69,28 @@ pub(crate) fn launch_config(store:&Store,server:&Value)->Result<Value,String>{
     let owner=crate::agent_account::owner(store)?;
     let public=list(store)?.as_array().unwrap().iter().find(|s|s["id"]==server["id"] && *s==server).cloned().ok_or("MCP 服务配置已变更，请重试")?;
     let mut launch=public;
+    if launch["plugin"]["cisManaged"]==true {
+        let (_,url,token)=crate::cis_models::credentials(store)?;
+        let expected=crate::cis_mcps::endpoint(&url,launch["plugin"]["cisServiceId"].as_str().ok_or("公共MCP标识无效")?)?;
+        if launch["command"]!=expected{return Err("公共MCP地址与当前CIS服务不匹配".into());}
+        launch["_keeperCisToken"]=json!(token);
+    }
     if launch["transport"]=="stdio" {
         launch["_keeperEnvironment"]=environment(store,launch["id"].as_str().ok_or("MCP 服务无效")?,&owner)?;
     }
     Ok(launch)
 }
 
+/// Trusted per-call project binding for opt-in local MCP adapters; never part of model arguments.
+fn launch_config_for(store:&Store,server:&Value,session:&str)->Result<Value,String>{
+    let mut launch=launch_config(store,server)?;
+    if server["transport"]=="stdio" && launch["_keeperEnvironment"]["KEEPER_MCP_PROJECT_CONTEXT"]=="1" {
+        let project=require_scope(store,session,server)?;
+        let directory:String=store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1",[&project],|r|r.get(0)).map_err(|_|"MCP 项目目录不存在")?;
+        launch["_keeperProjectContext"]=json!({"ownerKey":crate::agent_account::owner(store)?,"sessionId":session,"projectId":project,"directory":directory});
+    }
+    Ok(launch)
+}
 pub(crate) fn save(store: &Store, args: &Value) -> Result<Value, String> {
     let owner = crate::agent_account::owner(store)?;
     let name = args["name"].as_str().unwrap_or("").trim();
@@ -116,6 +132,9 @@ pub(crate) fn save(store: &Store, args: &Value) -> Result<Value, String> {
     if args["id"].as_str().is_some_and(|s| !s.is_empty()) && existing.is_none() {
         return Err("MCP 服务不存在或不属于当前账号".into());
     }
+    if let Some(server)=existing.as_ref().filter(|s|s["plugin"]["cisManaged"]==true) {
+        if server["command"]!=command || server["args"]!=json!(argv) || transport!="http" {return Err("公共MCP连接由CIS管理员管理，不能修改地址或请求头".into());}
+    }
     let previous_environment=if existing.is_some(){environment(store,&id,&owner)?}else{json!({})};
     if transport!="stdio" && args.get("environmentChanges").is_some_and(|value|!value.as_object().is_some_and(|object|object.is_empty())) {
         return Err("只有本机 stdio MCP 服务可以设置环境变量".into());
@@ -132,12 +151,15 @@ pub(crate) fn save(store: &Store, args: &Value) -> Result<Value, String> {
     let requested_enabled=match args.get("enabled") {None=>existing.as_ref().is_some_and(|s|s["enabled"]==true),Some(v)=>v.as_bool().ok_or("MCP 启用状态必须是布尔值")?};
     let enabled = unchanged && requested_enabled;
     store.conn.execute("INSERT INTO agent_mcp_servers(id,owner_key,name,command,args,enabled,tools,transport,environment,environment_revision,project_ids) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO UPDATE SET name=excluded.name,command=excluded.command,args=excluded.args,enabled=excluded.enabled,tools=excluded.tools,transport=excluded.transport,environment=excluded.environment,environment_revision=excluded.environment_revision,project_ids=excluded.project_ids WHERE owner_key=excluded.owner_key",params![id,owner,name,command,json!(argv).to_string(),enabled,tools,transport,next_environment.to_string(),environment_revision,projects.to_string()]).map_err(|e|e.to_string())?;
+    crate::cis_mcps::user_enabled(store,&id,enabled)?;
     crate::agent_map_mcp::user_changed(store,&id)?;
     crate::agent_search_mcp::user_changed(store,&id)?;
     Ok(json!({"id":id,"servers":list(store)?}))
 }
 pub(crate) fn delete(store: &Store, id: &str) -> Result<Value, String> {
     let owner = crate::agent_account::owner(store)?;
+    if list(store)?.as_array().unwrap().iter().any(|s|s["id"]==id && s["plugin"]["cisManaged"]==true){crate::cis_mcps::user_enabled(store,id,false)?;store.conn.execute("UPDATE agent_mcp_servers SET enabled=0 WHERE id=?1 AND owner_key=?2",params![id,owner]).map_err(|e|e.to_string())?;return list(store);}
+
     if store
         .conn
         .execute(
@@ -191,6 +213,9 @@ impl StdioClient {
             for (name,value) in environment.as_object().ok_or("MCP 环境配置无效")? {
                 process.env(name,value.as_str().ok_or("MCP 环境配置无效")?);
             }
+        }
+        if let Some(context)=server.get("_keeperProjectContext") {
+            process.env("KEEPER_MCP_CONTEXT",context.to_string());
         }
         #[cfg(unix)]
         process.process_group(0);
@@ -351,6 +376,19 @@ pub(crate) fn definitions_for(store:&Store,session:&str)->Result<Vec<Value>,Stri
     Ok(definitions_from(list(store)?,Some(&project)))
 }
 
+/// Request-local capability snapshot; never cached across account or configuration changes.
+pub(crate) fn binding_tools_for(store:&Store,session:&str)->Result<Vec<(String,Value,String)>,String>{
+    let project=session_project(store,session)?;
+    let servers=list(store)?;
+    let mut result=Vec::new();
+    for server in servers.as_array().unwrap().iter().filter(|s|s["enabled"]==true && settings::applies(&s["projectIds"],&project)) {
+        for (i,tool) in server["tools"].as_array().into_iter().flatten().enumerate(){
+            if selected(tool,i){result.push((server["id"].as_str().unwrap_or_default().to_owned(),tool.clone(),tool_id(server,tool,i)));}
+        }
+    }
+    Ok(result)
+}
+
 fn selected(tool: &Value, index: usize) -> bool {
     tool["enabled"].as_bool().unwrap_or(tool.get("kind").is_none() && index < 8)
 }
@@ -429,15 +467,46 @@ pub(crate) fn merge_selection(server: &Value, mut tools: Vec<Value>) -> Vec<Valu
     }
     tools
 }
-fn tool_id(server: &Value, tool: &Value, index: usize) -> String {
-    let hash =
-        crate::agent_actions::hash(json!({"server":server,"tool":tool}).to_string().as_bytes());
-    format!(
-        "mcp_{}_{}_{}",
-        server["id"].as_str().unwrap(),
-        index,
-        &hash[..12]
-    )
+// A profile binds a named capability, not a discovery snapshot. Runtime approvals and
+// connection fingerprints still cover the complete current configuration.
+fn tool_id(server: &Value, tool: &Value, _index: usize) -> String {
+    let hash = crate::agent_actions::hash(json!({"serverId":server["id"],"name":tool["name"],"kind":tool["kind"]}).to_string().as_bytes());
+    format!("mcp_{}_0_{}",server["id"].as_str().unwrap(),&hash[..12])
+}
+fn legacy_tool_id(server: &Value, tool: &Value, index: usize) -> String {
+    let hash=crate::agent_actions::hash(json!({"server":server,"tool":tool}).to_string().as_bytes());
+    format!("mcp_{}_{}_{}",server["id"].as_str().unwrap(),index,&hash[..12])
+}
+/// Only migrate exact legacy identities. Never guess a stale binding from its list index.
+pub(crate) fn migrate_profile_bindings(store:&Store)->Result<(),String>{
+    let owner=crate::agent_account::owner(store)?;
+    let rows=store.conn.prepare("SELECT id,config FROM agent_profiles WHERE owner=?1").map_err(|e|e.to_string())?.query_map([&owner],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
+    let mut referenced=std::collections::HashSet::new();
+    for (_,raw) in &rows {
+        let profile:Value=serde_json::from_str(raw).map_err(|e|e.to_string())?;
+        for name in profile["mcpTools"].as_array().into_iter().flatten().filter_map(Value::as_str){referenced.insert(name.to_owned());}
+    }
+    if referenced.is_empty(){return Ok(());}
+    let servers=list(store)?;
+    // Stable bindings need no legacy fingerprint of the full discovery snapshot.
+    for server in servers.as_array().unwrap(){for (i,tool) in server["tools"].as_array().unwrap().iter().enumerate(){referenced.remove(&tool_id(server,tool,i));}}
+    if referenced.is_empty(){return Ok(());}
+    let mut aliases=std::collections::HashMap::new();
+    for server in servers.as_array().unwrap(){
+        let prefix=format!("mcp_{}_",server["id"].as_str().unwrap_or_default());
+        if !referenced.iter().any(|name|name.starts_with(&prefix)){continue;}
+        for (i,tool) in server["tools"].as_array().unwrap().iter().enumerate(){
+            let legacy=legacy_tool_id(server,tool,i);
+            if referenced.contains(&legacy){aliases.insert(legacy,tool_id(server,tool,i));}
+        }
+    }
+    for (id,raw) in rows {
+        let mut profile:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;
+        let mut changed=false;
+        if let Some(names)=profile["mcpTools"].as_array_mut(){for name in names {if let Some(new)=name.as_str().and_then(|n|aliases.get(n)){*name=json!(new);changed=true;}}}
+        if changed {profile["revision"]=json!(uuid::Uuid::new_v4().to_string());store.conn.execute("UPDATE agent_profiles SET config=?1 WHERE id=?2 AND owner=?3 AND config=?4",params![profile.to_string(),id,owner,raw]).map_err(|e|e.to_string())?;}
+    }
+    Ok(())
 }
 pub(crate) fn resolve(store: &Store, name: &str) -> Result<(Value, Value), String> {
     let rest = name.strip_prefix("mcp_").ok_or("不是 MCP 工具")?;
@@ -451,14 +520,11 @@ pub(crate) fn resolve(store: &Store, name: &str) -> Result<(Value, Value), Strin
         .find(|s| s["id"] == id && s["enabled"] == true)
         .cloned()
         .ok_or("MCP 服务不可用")?;
-    let tool = server["tools"]
-        .as_array()
-        .and_then(|a| a.get(index))
-        .cloned()
-        .ok_or("MCP 工具已变更")?;
-    if !selected(&tool, index) || tool_id(&server, &tool, index) != name {
-        return Err("MCP 工具配置已变更，请重试".into());
-    }
+    // The slot in stable identifiers is reserved; discovery order is not identity.
+    let _ = index;
+    let tool = server["tools"].as_array().into_iter().flatten().enumerate()
+        .find(|(i,tool)| selected(tool,*i) && tool_id(&server,tool,*i)==name)
+        .map(|(_,tool)|tool.clone()).ok_or("MCP 工具配置已变更或未启用，请重试")?;
     Ok((server, tool))
 }
 pub(crate) fn resolve_for(store:&Store,session:&str,name:&str)->Result<(Value,Value),String>{
@@ -623,7 +689,7 @@ pub(crate) async fn call(
         let store = core.store.lock().map_err(|e| e.to_string())?;
         require_scope(&store,session,server)?;
         if server["enabled"]!=true || !server["tools"].as_array().is_some_and(|items|items.iter().enumerate().any(|(index,item)|item==tool && selected(item,index))){return Err("MCP 工具未启用或配置已变更".into());}
-        (crate::agent_account::owner(&store)?,launch_config(&store,server)?)
+        (crate::agent_account::owner(&store)?,launch_config_for(&store,server,session)?)
     };
     let native=tool["kind"].as_str();
     let (method,parameters)=if native.is_some(){crate::agent_mcp_content::params(tool,args)?}else{("tools/call".to_owned(),json!({"name":tool["name"],"arguments":args}))};
@@ -631,10 +697,10 @@ pub(crate) async fn call(
         owner: owner.clone(),
         session: session.to_owned(),
         server: server["id"].as_str().ok_or("MCP 服务无效")?.to_owned(),
-        fingerprint: crate::agent_actions::hash(server.to_string().as_bytes()),
+        fingerprint: crate::agent_actions::hash(if let Some(context)=launch.get("_keeperProjectContext"){json!({"server":server,"context":context}).to_string()}else{server.to_string()}.as_bytes()),
     };
     let mut lease = core.mcp_pool.checkout(key)?;
-    let result=tokio::time::timeout(Duration::from_secs(60),async {
+    let mut result=tokio::time::timeout(Duration::from_secs(60),async {
         if lease.connection.is_none(){
             let client=tokio::select!{biased;_=&mut lease.invalidated=>return Err("MCP 连接已断开或配置已变更".to_string()),result=Client::start(&launch)=>result?};
             lease.connection=Some(Connection{client,next_id:2});
@@ -647,6 +713,9 @@ pub(crate) async fn call(
         let images=crate::agent_mcp_images::extract(&method,&response)?;
         if native.is_some(){let mut value=crate::agent_mcp_content::normalize(&method,response)?;if !images.is_empty(){crate::agent_mcp_images::mark_placeholders(&mut value);}value["keeperImageData"]=json!(images);return Ok(Ok(value));}
         let text=response["content"].as_array().ok_or("MCP 工具结果无效")?.iter().filter_map(|x|if x["type"]=="text"{x["text"].as_str()}else{None}).collect::<Vec<_>>().join("\n");
+        // Large text is captured by finish_result before its model-facing preview is
+        // trimmed. Keep a bounded transport payload instead of rejecting useful
+        // indicator catalogs/web pages at the old 40 KiB inline threshold.
         validate_tool_text(&text)?;
         Ok(if response["isError"]==true{Err(format!("MCP 工具错误：{text}"))}else{Ok(json!({"output":text,"keeperImageData":images}))})
     }).await.map_err(|_|"MCP 工具执行超时；外部操作结果需核实，不要自动重试".to_owned())??;
@@ -662,8 +731,9 @@ pub(crate) async fn call(
                 .any(|s| s == server)
     };
     if !valid{return Err("账号或 MCP 配置已变化，已丢弃结果".into());}
-    if valid {
-        let _ = lease.retain();
+    let _ = lease.retain();
+    if server["plugin"]["cisManaged"]==true && server["plugin"]["cisServiceId"]=="cis-public-data" && tool["name"]=="export_data" {
+        if let Ok(value)=&mut result {crate::cis_mcp_exports::materialize(core,session,value).await?;}
     }
     result
 }
@@ -713,6 +783,43 @@ mod pool_tests {
         let merged=merge_selection(&json!({"tools":[]}),vec![json!({"name":"read_file","inputSchema":{"type":"object"}})]);
         assert_eq!(merged[0]["enabled"],true);
     }
+    #[test]
+    fn stable_tool_identity_survives_discovery_and_selection_changes() {
+        let mut server=json!({"id":"server-one","name":"Map","tools":[],"enabled":true});
+        let mut tool=json!({"name":"get_region","enabled":true,"inputSchema":{"type":"object"}});
+        let id=tool_id(&server,&tool,0);
+        server["tools"]=json!([{"name":"another"},tool.clone()]);
+        server["name"]=json!("Renamed Map");
+        tool["description"]=json!("Updated help");tool["enabled"]=json!(false);
+        assert_eq!(id,tool_id(&server,&tool,6));
+        tool["name"]=json!("delete_region");assert_ne!(id,tool_id(&server,&tool,0));
+        tool["name"]=json!("get_region");tool["kind"]=json!("resources/read");assert_ne!(id,tool_id(&server,&tool,0));
+        tool.as_object_mut().unwrap().remove("kind");server["id"]=json!("server-two");assert_ne!(id,tool_id(&server,&tool,0));
+    }
+    #[test]
+    fn profile_migration_is_exact_owner_scoped_and_resolution_checks_enabled() {
+        let store=settings_store();let server=settings_server(&store);let id=server["id"].as_str().unwrap();enable_fixture(&store,id);
+        let server=list(&store).unwrap()[0].clone();let tool=&server["tools"][0];
+        let old=legacy_tool_id(&server,tool,0);let new=tool_id(&server,tool,0);
+        store.conn.execute_batch("CREATE TABLE agent_profiles(id TEXT PRIMARY KEY,owner TEXT,project_id TEXT,config TEXT)").unwrap();
+        for (id,owner) in [("mine","guest"),("other","another")] {store.conn.execute("INSERT INTO agent_profiles VALUES (?1,?2,'p1',?3)",params![id,owner,json!({"mcpTools":[old,"mcp_unknown_0_stale"]}).to_string()]).unwrap();}
+        migrate_profile_bindings(&store).unwrap();
+        let read=|id:&str|->Value {serde_json::from_str(&store.conn.query_row("SELECT config FROM agent_profiles WHERE id=?1",[id],|r|r.get::<_,String>(0)).unwrap()).unwrap()};
+        assert_eq!(read("mine")["mcpTools"],json!([new,"mcp_unknown_0_stale"]));
+        assert_eq!(read("other")["mcpTools"][0],old);
+        let migrated=read("mine");migrate_profile_bindings(&store).unwrap();assert_eq!(read("mine"),migrated);
+        assert!(resolve_for(&store,"s1",&new).is_ok());assert!(resolve_for(&store,"s2",&new).is_err());
+        store.conn.execute("UPDATE agent_mcp_servers SET enabled=0 WHERE id=?1",[id]).unwrap();assert!(resolve(&store,&new).is_err());
+    }
+    #[test]
+    fn binding_snapshot_matches_resolution_and_does_not_retain_stale_permissions(){
+        let store=settings_store();let server=settings_server(&store);let id=server["id"].as_str().unwrap();enable_fixture(&store,id);
+        let snapshot=binding_tools_for(&store,"s1").unwrap();assert_eq!(snapshot.len(),1);
+        let (resolved,tool)=resolve_for(&store,"s1",&snapshot[0].2).unwrap();assert_eq!(resolved["id"],snapshot[0].0);assert_eq!(tool,snapshot[0].1);
+        assert!(binding_tools_for(&store,"s2").unwrap().is_empty());assert!(binding_tools_for(&store,"foreign").is_err());
+        store.conn.execute("UPDATE agent_mcp_servers SET enabled=0 WHERE id=?1",[id]).unwrap();assert!(binding_tools_for(&store,"s1").unwrap().is_empty());
+        enable_fixture(&store,id);store.conn.execute("UPDATE agent_mcp_servers SET tools='[]' WHERE id=?1",[id]).unwrap();assert!(binding_tools_for(&store,"s1").unwrap().is_empty());
+    }
     fn settings_store()->Store {
         let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};
         store.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE agent_projects(id TEXT PRIMARY KEY,name TEXT,directory TEXT,created_at INTEGER); INSERT INTO agent_projects VALUES ('p1','One','/tmp/one',0),('p2','Two','/tmp/two',0); CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,title TEXT,updated_at INTEGER,project_id TEXT,pinned INTEGER,owner_key TEXT,archived_at INTEGER DEFAULT 0,deleted_at INTEGER DEFAULT 0); INSERT INTO agent_sessions(id,title,updated_at,project_id,pinned,owner_key) VALUES ('s1','one',0,'p1',0,'guest'),('s2','two',0,'p2',0,'guest'),('foreign','hidden',0,'p1',0,'other');").unwrap();
@@ -724,6 +831,24 @@ mod pool_tests {
     fn enable_fixture(store:&Store,id:&str){
         let tools=json!([{"name":"read_fixture","enabled":true,"inputSchema":{"type":"object","properties":{}}}]);
         store.conn.execute("UPDATE agent_mcp_servers SET enabled=1,tools=?2 WHERE id=?1",params![id,tools.to_string()]).unwrap();
+    }
+    #[test]
+    fn trusted_local_context_is_private_and_tracks_the_actual_session_project(){
+        let store=settings_store();
+        let server=save(&store,&json!({"name":"Context MCP","command":"fixture","args":[],"transport":"stdio","environmentChanges":{"KEEPER_MCP_PROJECT_CONTEXT":"1"},"projectIds":null})).unwrap()["servers"][0].clone();
+        assert!(launch_config(&store,&server).unwrap().get("_keeperProjectContext").is_none());
+        let a=launch_config_for(&store,&server,"s1").unwrap();
+        let b=launch_config_for(&store,&server,"s2").unwrap();
+        assert_eq!(a["_keeperProjectContext"]["projectId"],"p1");
+        assert_eq!(a["_keeperProjectContext"]["directory"],"/tmp/one");
+        assert_eq!(b["_keeperProjectContext"]["projectId"],"p2");
+        assert!(launch_config_for(&store,&server,"foreign").is_err());
+        assert!(!server.to_string().contains("/tmp/one"));
+        store.conn.execute("UPDATE agent_sessions SET project_id='p2' WHERE id='s1'",[]).unwrap();
+        let moved=launch_config_for(&store,&server,"s1").unwrap();
+        assert_eq!(moved["_keeperProjectContext"]["projectId"],"p2");
+        assert_ne!(a["_keeperProjectContext"],moved["_keeperProjectContext"]);
+        assert!(save(&store,&json!({"name":"bad","command":"fixture","args":[],"environmentChanges":{"KEEPER_MCP_CONTEXT":"forged"}})).is_err());
     }
     #[test]
     fn legacy_schema_adds_private_environment_and_global_scope_without_changing_rows(){

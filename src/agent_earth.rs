@@ -160,6 +160,7 @@ pub(crate) fn validate(v: &Value) -> Result<(), String> {
             return Err("业务图层字段无效".into());
         }
         validate_geojson(&layer["data"])?;
+        validate_vector_style(&layer["style"])?;
     }
     if v["selection"].to_string().len() > 20000 {
         return Err("选择信息过长".into());
@@ -207,7 +208,7 @@ pub(crate) fn invoke(s: &Store, command: &str, args: &Value) -> Result<Value, St
             if command=="agent_earth_publish_model"{return crate::agent_earth_models::publish(s,project,&root,path);}
             if command=="agent_earth_publish_image"{return publish_image(s,project,&root,path);}
             let mut scene = get(s, project)?;
-            if command=="agent_earth_add_model"{crate::agent_earth_models::add(s,project,&root,&mut scene,args)?;}else if command=="agent_earth_add_image"{add_image(s,project,&mut scene,&root,path,&args["polygon"])?;}else{add_layer(&mut scene, &root, path)?;}
+            if command=="agent_earth_add_model"{crate::agent_earth_models::add(s,project,&root,&mut scene,args)?;}else if command=="agent_earth_add_image"{add_image(s,project,&mut scene,&root,path,&args["polygon"])?;}else{add_layer(&mut scene, &root, path)?;set_vector_style(&mut scene,path,&args["style"])?;}
             save(
                 s,
                 project,
@@ -240,13 +241,13 @@ pub(crate) fn definitions() -> Vec<Value> {
     ("earth_add_tileset","添加原生3D Tiles图层。URL为允许CORS的公开HTTP(S) tileset.json（如Cangling Map发布地址）；支持显式瓦片树、GLB/b3dm，不支持隐式瓦片及点云。浏览器异步LOD加载；earth_get_view的windows逐窗口报告加载、绘制提交及错误，sceneApplied只代表场景已应用，不能据此声称瓦片已显示。",json!({"url":{"type":"string","maxLength":2048},"name":{"type":"string","maxLength":128},"maximumScreenSpaceError":n(2.,128.)}),json!(["url"])),
     ("earth_publish_model","发布项目内静态GLB下载URL，内嵌纹理/缓冲区，最多16MiB，当前账户本机可访问。",json!({"path":{"type":"string","maxLength":200}}),json!(["path"])),
     ("earth_add_model","将项目静态GLB加载到WGS84经纬度，height米默认0，altitudeMode默认relativeToGround离地高，absolute为椭球高；heading度默认0，scale默认1（米），GLB的Y轴朝上。保存后等地球页面确认。",json!({"path":{"type":"string","maxLength":200},"longitude":n(-180.,180.),"latitude":n(-90.,90.),"height":n(-10000.,100000.),"heading":n(-360.,360.),"scale":n(0.001,10000.),"altitudeMode":{"type":"string","enum":["relativeToGround","absolute"]}}),json!(["path","longitude","latitude"])),
-    ("earth_get_view","读取已保存视图及各Earth窗口独立的应用和图层状态。windows按windowId区分；online和layerReportCurrent必须为true才能使用报告。sceneApplied不代表加载完成；draw_submitted只证明该窗口最近帧提交绘制，不保证屏幕像素可见。多个窗口必须指明哪个窗口，不得用一个窗口替其他窗口确认。",json!({"windowId":{"type":"string","description":"可选：指定Earth窗口ID；不指定时列出所有窗口，不推断成功"}}),json!([])),
+    ("earth_get_view","读取已保存视图及各Earth窗口独立的应用和图层状态。windows按windowId区分；online和layerReportCurrent必须为true才能使用报告。viewportCurrent为true时viewport提供该窗口当前WGS84地面足迹、范围和影像源，可用于获取地理参考影像；不能用相机中心和高度猜范围。sceneApplied不代表加载完成；draw_submitted只证明该窗口最近帧提交绘制，不保证屏幕像素可见。多个窗口必须指明哪个窗口，不得用一个窗口替其他窗口确认。",json!({"windowId":{"type":"string","description":"可选：指定Earth窗口ID；不指定时列出所有窗口，不推断成功"}}),json!([])),
     ("earth_fly_to","设置项目地球定位，经纬度为WGS84度，高度为米，可省略以保留当前高度；保存后由打开的地球页面应用。结果saved_not_rendered不是已完成渲染。",json!({"longitude":n(-180.,180.),"latitude":n(-90.,90.),"height":n(20.,100000000.)}),json!(["longitude","latitude"])),
     ("earth_set_layer_visibility","设置行政边界boundaries、经纬网graticule、已导入图层路径或图片/模型图层ID的可见性。",json!({"layer":{"type":"string","maxLength":200},"visible":{"type":"boolean"}}),json!(["layer","visible"])),
     ("earth_publish_image","将项目PNG/JPEG/WebP图片发布为当前账户可下载的本机URL快照，最多4MiB；不公开到互联网。",json!({"path":{"type":"string","maxLength":200}}),json!(["path"])),
     ("earth_add_image_layer","将项目PNG/JPEG/WebP图片叠加到WGS84多边形。polygon为3至32个不自交的经纬度顶点（可闭合），不跨日期变更线。图片北向上铺满外接矩形后按多边形裁剪，不是自动地理配准；最多8层。",json!({"path":{"type":"string","maxLength":200},"polygon":{"type":"array","minItems":3,"maxItems":33,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}),json!(["path","polygon"])),
     ("earth_get_selection","读取地球页面最后选择的对象/坐标，不推断未选中的地理对象。",json!({}),json!([])),
-    ("earth_add_geojson_layer","从项目相对路径加载WGS84 GeoJSON，支持点线及多边形轮廓。最多500要素、5000坐标、1MiB；不执行数据内的HTML或脚本。",json!({"path":{"type":"string","minLength":1,"maxLength":200}}),json!(["path"]))]
+    ("earth_add_geojson_layer","从项目相对路径加载WGS84 GeoJSON。行政边界优先用Cangling Map行政区划MCP检索并直接下载完整文件。支持多边形孔洞和半透明填充；style可设fillColor/strokeColor为#RRGGBB、fillOpacity/strokeOpacity为0–1；蓝色半透明用fillColor=#2563eb、fillOpacity=0.35。最多500要素、5000坐标、1MiB；不执行数据内的HTML或脚本。",json!({"path":{"type":"string","minLength":1,"maxLength":200},"style":{"type":"object","properties":{"fillColor":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"},"strokeColor":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"},"fillOpacity":{"type":"number","minimum":0,"maximum":1},"strokeOpacity":{"type":"number","minimum":0,"maximum":1}},"additionalProperties":false}}),json!(["path"]))]
     .into_iter().map(|(name,description,properties,required)|json!({"type":"function","function":{"name":name,"description":description,"parameters":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}})).collect()
 }
 pub(crate) fn validate_geojson(v: &Value) -> Result<(), String> {
@@ -374,6 +375,7 @@ pub(crate) fn execute(
         "earth_add_geojson_layer" => {
             let path = args["path"].as_str().ok_or("缺少路径")?;
             add_layer(&mut scene, root, path)?;
+            set_vector_style(&mut scene,path,&args["style"])?;
         }
         _ => return Err("未知地球工具".into()),
     }
@@ -387,6 +389,23 @@ pub(crate) fn execute(
     )
 }
 
+fn validate_vector_style(style:&Value)->Result<(),String>{
+    if style.is_null(){return Ok(());}
+    let object=style.as_object().ok_or("矢量样式必须为对象")?;
+    for (key,value) in object {
+        match key.as_str(){
+            "fillColor"|"strokeColor"=>{if !value.as_str().is_some_and(|s|s.len()==7 && s.starts_with('#') && s[1..].bytes().all(|c|c.is_ascii_hexdigit())){return Err("颜色须为#RRGGBB".into());}},
+            "fillOpacity"|"strokeOpacity"=>{if !value.as_f64().is_some_and(|n|n.is_finite() && (0.0..=1.0).contains(&n)){return Err("透明度须为0–1".into());}},
+            _=>return Err("未知矢量样式参数".into())
+        }
+    }
+    Ok(())
+}
+fn set_vector_style(scene:&mut Value,path:&str,style:&Value)->Result<(),String>{
+    validate_vector_style(style)?;
+    if !style.is_null(){let layer=scene["overlays"].as_array_mut().and_then(|a|a.iter_mut().find(|l|l["path"]==path)).ok_or("图层不存在")?;layer["style"]=style.clone();}
+    Ok(())
+}
 fn add_layer(scene: &mut Value, root: &cap_std::fs::Dir, path: &str) -> Result<(), String> {
     let text = crate::agent_files::editor_text(root, path)?;
     let data: Value = serde_json::from_str(text["content"].as_str().ok_or("文件不可读")?)
@@ -470,5 +489,21 @@ mod image_resource_migration_tests {
         s.set_setting("login_token","different-account-token").unwrap();s.set_setting("server_url","https://other.example").unwrap();
         assert!(image_data(&s,"stable-id").is_err());
         std::fs::remove_dir_all(parent).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod vector_style_tests {
+    use super::*;
+    #[test]
+    fn vector_style_validates_and_persists_exact_opacity(){
+        let style=json!({"fillColor":"#2563eb","fillOpacity":0.35,"strokeColor":"#2563eb"});
+        assert!(validate_vector_style(&style).is_ok());
+        for invalid in [json!({"fillColor":"blue"}),json!({"fillOpacity":1.1}),json!({"fillOpacity":-0.1}),json!({"script":"alert(1)"})]{assert!(validate_vector_style(&invalid).is_err());}
+        let mut scene=json!({"overlays":[{"path":"region.geojson","visible":true}]});
+        set_vector_style(&mut scene,"region.geojson",&style).unwrap();assert_eq!(scene["overlays"][0]["style"],style);
+        assert!(set_vector_style(&mut scene,"missing.geojson",&style).is_err());
+        let def=definitions().into_iter().find(|t|t["function"]["name"]=="earth_add_geojson_layer").unwrap();
+        assert!(def["function"]["parameters"]["properties"].get("style").is_some());
     }
 }

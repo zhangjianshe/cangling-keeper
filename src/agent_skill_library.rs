@@ -42,6 +42,8 @@ fn own_profile(s: &Store, id: &str) -> Result<(), String> {
     {
         return Err("智能体不存在或不属于当前账户".into());
     }
+    let raw:String=s.conn.query_row("SELECT config FROM agent_profiles WHERE id=?1 AND owner=?2",params![id,owner],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if serde_json::from_str::<Value>(&raw).map_err(|e|e.to_string())?["cisManaged"]==true{return Err("CIS同步技能请在CIS‘我的智能体’中维护".into());}
     Ok(())
 }
 pub(crate) fn managed(s: &Store) -> Result<Vec<Value>, String> {
@@ -58,7 +60,7 @@ fn builtin_sources()->[(&'static str,&'static str,&'static str);3]{[
  ("sentinel-imagery","Sentinel-2 L2A影像检索、下载与GeoNeMo入库；优先使用项目GeoNeMo Sentinel MCP，提供公开STAC后备路径、校验、云掩膜与缩放规则。遥感数据获取任务先加载。",SENTINEL_SKILL),
  ("coding-workflow","用于需要实现代码、运行测试并修复失败的多步编程任务；指导契约核对、证据定位、根因修复和验收收尾。普通问答或只读介绍无需加载。",CODING_SKILL)
 ]}
-fn builtins()->Vec<Value>{builtin_sources().into_iter().map(|(name,description,body)|json!({"id":format!("system-{name}"),"ref":format!("system:{name}"),"scope":"system","name":name,"description":description,"revision":format!("{:x}",Sha256::digest(body.as_bytes())),"readonly":true})).collect()}
+pub(crate) fn builtins()->Vec<Value>{builtin_sources().into_iter().map(|(name,description,body)|json!({"id":format!("system-{name}"),"ref":format!("system:{name}"),"scope":"system","name":name,"description":description,"revision":format!("{:x}",Sha256::digest(body.as_bytes())),"readonly":true})).collect()}
 pub(crate) fn catalog(s: &Store, session: &str, guidance: &Value) -> Result<Vec<Value>, String> {
     let project = project(s, session)?;
     let mut out = builtins();

@@ -22,6 +22,7 @@ fn validate_environment(value: &Value) -> Result<(), String> {
         return Err("MCP 环境变量最多 32 项".into());
     }
     for (key, value) in object {
+        if key=="KEEPER_MCP_CONTEXT" {return Err("KEEPER_MCP_CONTEXT 由系统根据当前会话注入，不能自行设置".into());}
         if !valid_environment_key(key) {
             return Err("MCP 环境变量名称格式无效".into());
         }

@@ -20,11 +20,11 @@
 #agent-shell .agent-brand { color: var(--keeper-text); letter-spacing: -.2px; }
 #agent-shell :is(.agent-brand-version, .agent-message-time, .agent-reply-elapsed) {
   color: var(--keeper-muted);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 #agent-shell .agent-nav-section>summary {
   color: var(--keeper-muted);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 600;
 }
 #agent-shell :is(.agent-session,.agent-project-name) { color: var(--keeper-secondary); }
@@ -82,7 +82,7 @@
   color: var(--keeper-muted);
 }
 #agent-shell .agent-account-details strong { color: var(--keeper-text); font-weight: 600; }
-#agent-shell .agent-account-details small { color: var(--keeper-muted); font-size: 12px; }
+#agent-shell .agent-account-details small { color: var(--keeper-muted); font-size: var(--font-size-caption); }
 #agent-shell .agent-main>.agent-header {
   background: #fafbfd;
   border-bottom-color: var(--keeper-border);
@@ -99,7 +99,7 @@
   background: var(--keeper-selected);
   color: var(--keeper-primary-text);
 }
-#agent-shell .agent-message.assistant { color: var(--keeper-text); font-size: 15px; line-height: 1.85; }
+#agent-shell .agent-message.assistant { color: var(--keeper-text); font-size: var(--font-size-body); line-height: 1.85; }
 #agent-shell .agent-message.user .agent-message-body {
   background: #edf3ff;
   border: 1px solid #dce6fa;
@@ -138,9 +138,9 @@
 #agent-shell .agent-send { background: var(--keeper-primary); }
 #agent-shell :is(.agent-attachment-hint,.agent-welcome p,.agent-suggestion small,.agent-nav-empty,.agent-session-empty) {
   color: var(--keeper-muted);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
-#agent-shell .agent-welcome h1 { color: var(--keeper-text); font-size: clamp(24px,3vw,30px); }
+#agent-shell .agent-welcome h1 { color: var(--keeper-text); font-size: var(--font-size-display); }
 #agent-shell .agent-welcome-mark {
   display: grid;
   place-items: center;
@@ -168,7 +168,7 @@
   border-radius: 8px;
   color: #fff;
   background: #2457bd;
-  font: 14px/1.5 system-ui,sans-serif;
+  font: var(--font-size-ui)/1.5 system-ui,sans-serif;
   text-decoration: none;
 }
 .keeper-skip-link:focus { transform: translateY(0); outline: 2px solid #fff; outline-offset: 2px; }

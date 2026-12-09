@@ -29,6 +29,19 @@
 }
 
 :root {
+  /* Shared type scale: compact UI, readable conversation, consistent heading tiers.
+     Values are CSS pixels at 100% browser zoom, not Codex implementation constants. */
+  --font-size-caption: 12px;
+  --font-size-secondary: 13px;
+  --font-size-ui: 14px;
+  --font-size-body: 16px;
+  --font-size-section: 18px;
+  --font-size-title: 20px;
+  --font-size-heading: 22px;
+  --font-size-display: 28px;
+  --font-size-code: var(--font-size-ui);
+  --font-family-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+
   color-scheme: light;
   --canvas: #f6f8fa;
   --card: #ffffff;
@@ -65,7 +78,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
     Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   color: var(--fg);
-  font-size: 16px;
+  font-size: var(--font-size-body);
   line-height: 1.5;
   overflow: hidden;
 }
@@ -115,7 +128,7 @@ body {
 }
 
 .brand-name {
-  font-size: 18px;
+  font-size: var(--font-size-section);
   font-weight: 600;
 }
 
@@ -135,7 +148,7 @@ body {
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 16px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   cursor: pointer;
   transition: color 0.12s ease, border-color 0.12s ease;
@@ -172,7 +185,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--btn-default-bg);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
   cursor: pointer;
   max-width: 280px;
@@ -193,7 +206,7 @@ body {
   flex-shrink: 0;
   margin-left: -12px;
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 
 .app-update-btn.up-to-date {
@@ -266,7 +279,7 @@ body {
 
 .service-closed-card h1 {
   margin: 0 0 8px;
-  font-size: 22px;
+  font-size: var(--font-size-heading);
 }
 
 .service-closed-card p {
@@ -341,7 +354,7 @@ body {
   border-radius: 6px;
   background: var(--card);
   color: var(--fg);
-  font-size: 16px;
+  font-size: var(--font-size-body);
   outline: none;
 }
 
@@ -372,7 +385,7 @@ body {
 
 .list-empty {
   color: var(--fg-muted);
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   text-align: center;
   padding: 24px 8px;
 }
@@ -393,7 +406,7 @@ body {
   flex: 1;
   min-width: 0;
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--fg-muted);
@@ -535,7 +548,7 @@ body {
 }
 
 .item-name {
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
 }
 
@@ -544,7 +557,7 @@ body {
 }
 
 .item-sub {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
   font-family: var(--mono);
   overflow: hidden;
@@ -595,7 +608,7 @@ body {
 .empty-state h2 {
   margin: 8px 0 0;
   color: var(--fg);
-  font-size: 20px;
+  font-size: var(--font-size-title);
   font-weight: 600;
 }
 
@@ -661,12 +674,12 @@ body {
 }
 
 .option-title {
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
 }
 
 .option-sub {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
   font-weight: 400;
 }
@@ -683,7 +696,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   font-weight: 500;
 }
 
@@ -693,7 +706,7 @@ body {
   border-radius: 6px;
   background: var(--card);
   color: var(--fg);
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   min-width: 120px;
 }
 
@@ -751,7 +764,7 @@ body {
   border: none;
   background: transparent;
   color: #8b8f99;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   line-height: 20px;
   padding: 4px 14px;
@@ -850,7 +863,7 @@ body {
 
 .detail-meta h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--font-size-section);
   font-weight: 600;
   min-width: 0;
   overflow: hidden;
@@ -861,7 +874,7 @@ body {
 .detail-meta .conn {
   color: var(--fg-muted);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 
 #repo-status-line {
@@ -880,7 +893,7 @@ body {
 }
 
 .cluster-token-url-title {
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -896,7 +909,7 @@ body {
 
 .cluster-token-label {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   color: var(--fg-muted);
   display: none;
@@ -907,7 +920,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 600;
   color: var(--fg);
 }
@@ -915,7 +928,7 @@ body {
 .cluster-token-copy {
   flex-shrink: 0;
   padding: 1px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 18px;
 }
 
@@ -923,7 +936,7 @@ body {
   align-self: flex-start;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
 }
 
@@ -1071,7 +1084,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
 }
 
@@ -1119,12 +1132,12 @@ body {
 }
 
 .info-label {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
 }
 
 .info-value {
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   font-weight: 500;
   word-break: break-all;
 }
@@ -1321,7 +1334,7 @@ body {
 .software-sync-tree-meta {
   margin-left: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   white-space: nowrap;
 }
 
@@ -1331,7 +1344,7 @@ body {
 
 .modal-box h2 {
   margin: 0 0 16px;
-  font-size: 16px;
+  font-size: var(--font-size-body);
   font-weight: 600;
 }
 
@@ -1345,7 +1358,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   font-weight: 500;
   color: var(--fg);
 }
@@ -1365,7 +1378,7 @@ body {
   border-radius: 6px;
   background: var(--card);
   color: var(--fg);
-  font-size: 16px;
+  font-size: var(--font-size-body);
   outline: none;
 }
 
@@ -1443,7 +1456,7 @@ body {
 
 .auth-fieldset legend {
   padding: 0 6px;
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   font-weight: 600;
   color: var(--fg);
 }
@@ -1473,7 +1486,7 @@ body {
   border-radius: 6px;
   background: var(--btn-default-bg);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;
@@ -1482,7 +1495,7 @@ body {
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
 }
 
@@ -1519,7 +1532,7 @@ body {
   border-radius: 6px;
   background: transparent;
   color: var(--fg);
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
   text-align: left;
   cursor: pointer;
 }
@@ -1604,14 +1617,14 @@ body {
 
 .repo-tree-toolbar .btn {
   padding: 2px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 
 .repo-path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
 }
 
@@ -1629,7 +1642,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
   font-weight: 600;
 }
@@ -1651,7 +1664,7 @@ body {
 }
 
 .repo-progress-detail {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
   font-family: var(--mono);
   overflow: hidden;
@@ -1671,7 +1684,7 @@ body {
   border-radius: 0;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 
 .repo-local-label {
@@ -1688,7 +1701,7 @@ body {
   flex: none;
   padding: 2px 9px;
   min-height: 26px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 
 .repo-tree-list {
@@ -1710,7 +1723,7 @@ body {
   color: var(--fg);
   cursor: pointer;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--font-size-secondary);
 }
 
 .repo-item:hover {
@@ -1739,7 +1752,7 @@ body {
 }
 
 .repo-item-size {
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   color: var(--fg-muted);
   font-family: var(--mono);
 }
@@ -1771,7 +1784,7 @@ body {
   overflow: auto;
   scrollbar-gutter: stable;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
   white-space: pre;
   background: #ffffff;
@@ -1814,7 +1827,7 @@ body {
 }
 
 .dialog-title {
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
   color: var(--fg);
 }
@@ -1846,7 +1859,7 @@ body {
 }
 
 .dialog-message {
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   color: var(--fg);
   white-space: pre-wrap;
   word-break: break-word;
@@ -1867,7 +1880,7 @@ body {
   border-radius: 6px;
   background: var(--card);
   color: var(--fg);
-  font-size: 16px;
+  font-size: var(--font-size-body);
   outline: none;
 }
 
@@ -1891,8 +1904,8 @@ body {
 .tunnel-diagnostic small { color: var(--fg-muted); }
 .keeper-log-dialog { z-index: 2000; }
 .keeper-log-dialog .dialog-box { width: min(960px, 94vw); max-width: 960px; padding: 22px; }
-.keeper-log-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.keeper-log-dialog h2 { margin: 0 0 12px; font-size: var(--font-size-section); }
 .keeper-log-dialog p { overflow-wrap: anywhere; color: var(--fg-muted); }
-.keeper-log-dialog pre { max-height: 60vh; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.keeper-log-dialog pre { max-height: 60vh; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-caption); }
 
 .status.tunnel-error { color: #dc4848; }

@@ -1,3 +1,4 @@
+import {captureViewFootprint} from './view-footprint.js';
 import './layer-reconciler.js';
 import './image-overlay.js';
 import './model-overlay.js';
@@ -38,6 +39,10 @@ window.addEventListener('message',async e=>{
   else if(method==='set_background'){result=call(method,args);document.documentElement.style.backgroundColor=result.color;document.body.style.backgroundColor=result.color;await nextFrame();}
   else if(['get_view','pick','pause'].includes(method)){if(method==='pause')tiles.pause(args);result=call(method,args);}
   else if(method==='measure'){measuring=!!args;points=[];result=true;}
+  else if(method==='capture_segmentation'){
+   const output=document.createElement('canvas');output.width=innerWidth;output.height=innerHeight;const ctx=output.getContext('2d');
+   result=await nextFrame(()=>{ctx.drawImage(document.querySelector('canvas'),0,0,output.width,output.height);return {image:output.toDataURL('image/png'),viewSnapshot:{camera:call('get_view'),width:output.width,height:output.height,sceneToken:applied?.sceneToken,revision:applied?.revision,capturedAt:Date.now(),coordinateSystem:'image_pixels'}};});
+  }
   else if(method==='screenshot')result=await screenshot();
   else throw Error('不支持的地球操作');
   parent.postMessage({earth:true,id,result},bridgeOrigin);
@@ -69,6 +74,7 @@ window.addEventListener('cangling-earth-frame',()=>{
  const tile=tileReport.find(x=>x.id===layer.id),error=assetErrors[kind]||((Array.isArray(tile?.errors)?tile.errors.length:Number(tile?.errors))?'瓦片加载存在错误':'');
  layers.push({kind,id:layerId,state:layer.visible===false?'hidden':error?'error':drawing?'draw_submitted':kind==='tilesets'?'loading':assetsReady?'loaded':'loading',drawing,pending:tile?.pending||0,error});
  }
- send('layer_status',{revision:current.revision,cameraCommandRevision:current.cameraCommandRevision||0,layers});
+ const viewport=captureViewFootprint(call,call('get_view'),current.layers.source,innerWidth,innerHeight);
+ send('layer_status',{revision:current.revision,cameraCommandRevision:current.cameraCommandRevision||0,layers,viewport});
  }catch(error){send('error',String(error));}},0);
 });

@@ -23,7 +23,7 @@ pub(crate) fn initialize(store: &Store) -> Result<(), String> {
     if !columns.iter().any(|v|v=="supports_images") {store.conn.execute_batch("ALTER TABLE agent_cis_models ADD COLUMN supports_images INTEGER NOT NULL DEFAULT 0;").map_err(|e|e.to_string())?;}
     Ok(())
 }
-fn credentials(store: &Store) -> Result<(String, String, String), String> {
+pub(crate) fn credentials(store: &Store) -> Result<(String, String, String), String> {
     let owner = crate::agent_account::owner(store)?;
     if owner == "guest" {
         return Err("请先登录 CIS Server".into());
@@ -51,7 +51,7 @@ fn client_with_timeout(seconds: u64) -> Result<reqwest::Client, String> {
         .build()
         .map_err(|_| "无法创建 CIS 连接".into())
 }
-fn client() -> Result<reqwest::Client, String> {
+pub(crate) fn client() -> Result<reqwest::Client, String> {
     client_with_timeout(20)
 }
 pub(crate) fn proxy_client() -> Result<reqwest::Client, String> {

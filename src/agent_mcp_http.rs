@@ -108,8 +108,12 @@ pub(crate) struct Client {
 impl Client {
     pub(crate) async fn start(server: &Value) -> Result<Self, String> {
         let url = validate_url(server["command"].as_str().ok_or("缺少 MCP 地址")?)?;
-        let headers = headers(server["args"].as_array().ok_or("MCP 请求头无效")?)?;
-        let http = HttpClient::builder()
+        let mut headers = headers(server["args"].as_array().ok_or("MCP 请求头无效")?)?;
+        if let Some(token)=server["_keeperCisToken"].as_str(){headers.insert("API-TOKEN",HeaderValue::from_str(token).map_err(|_|"CIS认证信息无效")?);}
+
+        let mut builder=HttpClient::builder();
+        if server.get("_keeperCisToken").is_some(){builder=builder.add_root_certificate(reqwest::Certificate::from_der(include_bytes!("../docs/certificates/cangling-root-ca.cer")).map_err(|_|"CIS根证书无效")?);}
+        let http = builder
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(std::time::Duration::from_secs(10))
             .build()

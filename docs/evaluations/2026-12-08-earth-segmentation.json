@@ -1,0 +1,421 @@
+{
+  "date": "2026-12-08",
+  "clusterMaster": "10.0.0.140",
+  "initialGpuInventory": {
+    "k3s-w1": {
+      "total": 4,
+      "qwen": 4
+    },
+    "k3s-w2": {
+      "total": 3,
+      "inkling": 2,
+      "freeGpuIndex": 0,
+      "freeMiB": 32107
+    }
+  },
+  "deployment": {
+    "pod": "earth-segmentation-55dd755578-xkgk2",
+    "node": "k3s-w2",
+    "imageId": "docker.m.daocloud.io/lmsysorg/sglang@sha256:efac853b46811ccb760545b7b29e7119bdf907537ccf6e863fac3011fe8b98de",
+    "resources": {
+      "limits": {
+        "cpu": "6",
+        "memory": "16Gi",
+        "nvidia.com/gpu": "1"
+      },
+      "requests": {
+        "cpu": "2",
+        "memory": "6Gi",
+        "nvidia.com/gpu": "1"
+      }
+    }
+  },
+  "keeper": {
+    "health": {
+      "ok": true,
+      "pid": 356940,
+      "version": "0.0.150"
+    },
+    "releaseSha256": "88e884dc107240b69429338b0fd82b45d120f0b71b16e33af2d666048116d7b5",
+    "project": {
+      "directory": "/zjs/satway/cangling/projects/地球分割验收 20261208",
+      "id": "644684af-b19b-4f97-8aab-6d8a939f4b47",
+      "name": "地球分割验收 20261208"
+    },
+    "url": "http://127.0.0.1/earth-window.html?project=644684af-b19b-4f97-8aab-6d8a939f4b47&account=cis:db8b9ffc34888f2abbba3026a60783af8d0a031a3bed1aaf19bceb7e9218fce6"
+  },
+  "modelManifest": {
+    "sam2SourceCommit": "2b90b9f5ceec907a1c18123530e92e794ad901a4",
+    "groundingDinoRevision": "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+    "sha256": {
+      "sam2.1_hiera_small.pt": "6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38",
+      "model.safetensors": "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3",
+      "sam2.tar.gz": "1f2fbfad3ffa38110368abac76c6ef9df9c282a66d5c2807bc94abf4d2fb30f8",
+      "server.py": "8803241f3fbc821979f11fb267a83e235e5d0d0819db532f5276831156b2a203"
+    }
+  },
+  "finalProviderHealth": {
+    "ready": true,
+    "models": [
+      "grounding-dino-tiny",
+      "sam2.1-hiera-small"
+    ],
+    "device": "NVIDIA GeForce RTX 5090",
+    "allocatedMiB": 1019,
+    "reservedMiB": 2512
+  },
+  "results": [
+    {
+      "coordinateSystem": "image_pixels",
+      "detectedCount": 1,
+      "elapsedMs": 1482,
+      "georeferenced": false,
+      "height": 912,
+      "id": "75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7",
+      "instances": [
+        {
+          "areaPixels": 43935,
+          "bbox": [
+            803,
+            310,
+            1030,
+            569
+          ],
+          "detectionScore": 0.4637853503227234,
+          "id": 1,
+          "label": "white oval building",
+          "promptBox": [
+            798.8185424804688,
+            305.1080322265625,
+            1037.6229248046875,
+            583.3856201171875
+          ],
+          "samPredictedIoU": 0.87109375
+        }
+      ],
+      "limited": false,
+      "maskPath": "tmp/keeper-segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/mask.png",
+      "maskUrl": "/api/earth/segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/mask",
+      "metadataPath": "tmp/keeper-segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/result.json",
+      "mode": "text",
+      "models": [
+        "grounding-dino-tiny",
+        "sam2.1-hiera-small"
+      ],
+      "normalizedText": "white oval building .",
+      "overlayPath": "tmp/keeper-segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/overlay.png",
+      "overlayUrl": "/api/earth/segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/overlay",
+      "prompts": {
+        "box": null,
+        "points": null,
+        "text": "white oval building .",
+        "threshold": 0.35
+      },
+      "rejectedDetections": [],
+      "resultUrl": "/api/earth/segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/result",
+      "sourcePath": "tmp/keeper-segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/source.png",
+      "sourceUrl": "/api/earth/segmentation/75ee74f9-4dd4-4184-8cdd-c17e3b03c8e7/source",
+      "viewSnapshot": {
+        "camera": {
+          "heading": 0,
+          "height": 1700,
+          "latitude": 39.9915,
+          "longitude": 116.39060000000002,
+          "tilt": 0
+        },
+        "capturedAt": 1796706064342,
+        "coordinateSystem": "image_pixels",
+        "height": 912,
+        "revision": 0,
+        "sceneToken": "4f641eb3-0818-4ae3-9ee0-3ae8e9b2534c",
+        "width": 1874
+      },
+      "warnings": [],
+      "width": 1874,
+      "sourceSha256": "d22e1a7c6fe352cb75a23fd5eef8760537ea57d97a1ce09f99c3ccd6afb220f1",
+      "measuredForegroundPixels": 43935
+    },
+    {
+      "coordinateSystem": "image_pixels",
+      "detectedCount": null,
+      "elapsedMs": 60,
+      "georeferenced": false,
+      "height": 912,
+      "id": "72fc2d6c-5d63-4a66-b535-e39a06288577",
+      "instances": [
+        {
+          "areaPixels": 28697,
+          "bbox": [
+            825,
+            345,
+            1030,
+            570
+          ],
+          "detectionScore": null,
+          "id": 1,
+          "label": "point",
+          "promptBox": null,
+          "samPredictedIoU": 0.8828125
+        }
+      ],
+      "limited": false,
+      "maskPath": "tmp/keeper-segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/mask.png",
+      "maskUrl": "/api/earth/segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/mask",
+      "metadataPath": "tmp/keeper-segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/result.json",
+      "mode": "point",
+      "models": [
+        "grounding-dino-tiny",
+        "sam2.1-hiera-small"
+      ],
+      "normalizedText": null,
+      "overlayPath": "tmp/keeper-segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/overlay.png",
+      "overlayUrl": "/api/earth/segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/overlay",
+      "prompts": {
+        "box": null,
+        "points": [
+          [
+            860.4045236483487,
+            415.5012886819802,
+            1
+          ]
+        ],
+        "text": null,
+        "threshold": 0.35
+      },
+      "rejectedDetections": [],
+      "resultUrl": "/api/earth/segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/result",
+      "sourcePath": "tmp/keeper-segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/source.png",
+      "sourceUrl": "/api/earth/segmentation/72fc2d6c-5d63-4a66-b535-e39a06288577/source",
+      "viewSnapshot": {
+        "camera": {
+          "heading": 0,
+          "height": 1700,
+          "latitude": 39.9915,
+          "longitude": 116.39060000000002,
+          "tilt": 0
+        },
+        "capturedAt": 1796706064342,
+        "coordinateSystem": "image_pixels",
+        "height": 912,
+        "revision": 0,
+        "sceneToken": "4f641eb3-0818-4ae3-9ee0-3ae8e9b2534c",
+        "width": 1874
+      },
+      "warnings": [],
+      "width": 1874,
+      "sourceSha256": "d22e1a7c6fe352cb75a23fd5eef8760537ea57d97a1ce09f99c3ccd6afb220f1",
+      "measuredForegroundPixels": 28697
+    },
+    {
+      "coordinateSystem": "image_pixels",
+      "detectedCount": null,
+      "elapsedMs": 60,
+      "georeferenced": false,
+      "height": 912,
+      "id": "c93e707d-3d96-424b-96d1-5a21e13da2eb",
+      "instances": [
+        {
+          "areaPixels": 28498,
+          "bbox": [
+            825,
+            346,
+            1029,
+            570
+          ],
+          "detectionScore": null,
+          "id": 1,
+          "label": "box",
+          "promptBox": [
+            814.4063418301669,
+            333.72502667722773,
+            1037.5827054665306,
+            584.1648290667822
+          ],
+          "samPredictedIoU": 0.94140625
+        }
+      ],
+      "limited": false,
+      "maskPath": "tmp/keeper-segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/mask.png",
+      "maskUrl": "/api/earth/segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/mask",
+      "metadataPath": "tmp/keeper-segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/result.json",
+      "mode": "box",
+      "models": [
+        "grounding-dino-tiny",
+        "sam2.1-hiera-small"
+      ],
+      "normalizedText": null,
+      "overlayPath": "tmp/keeper-segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/overlay.png",
+      "overlayUrl": "/api/earth/segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/overlay",
+      "prompts": {
+        "box": [
+          814.4063418301669,
+          333.72502667722773,
+          1037.5827054665306,
+          584.1648290667822
+        ],
+        "points": null,
+        "text": null,
+        "threshold": 0.35
+      },
+      "rejectedDetections": [],
+      "resultUrl": "/api/earth/segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/result",
+      "sourcePath": "tmp/keeper-segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/source.png",
+      "sourceUrl": "/api/earth/segmentation/c93e707d-3d96-424b-96d1-5a21e13da2eb/source",
+      "viewSnapshot": {
+        "camera": {
+          "heading": 0,
+          "height": 1700,
+          "latitude": 39.9915,
+          "longitude": 116.39060000000002,
+          "tilt": 0
+        },
+        "capturedAt": 1796706064342,
+        "coordinateSystem": "image_pixels",
+        "height": 912,
+        "revision": 0,
+        "sceneToken": "4f641eb3-0818-4ae3-9ee0-3ae8e9b2534c",
+        "width": 1874
+      },
+      "warnings": [],
+      "width": 1874,
+      "sourceSha256": "d22e1a7c6fe352cb75a23fd5eef8760537ea57d97a1ce09f99c3ccd6afb220f1",
+      "measuredForegroundPixels": 28498
+    },
+    {
+      "coordinateSystem": "image_pixels",
+      "detectedCount": 1,
+      "elapsedMs": 84,
+      "georeferenced": false,
+      "height": 912,
+      "id": "9d2c55d2-53b8-49de-9652-7e3224bed812",
+      "instances": [],
+      "limited": false,
+      "maskPath": "tmp/keeper-segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/mask.png",
+      "maskUrl": "/api/earth/segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/mask",
+      "metadataPath": "tmp/keeper-segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/result.json",
+      "mode": "text",
+      "models": [
+        "grounding-dino-tiny",
+        "sam2.1-hiera-small"
+      ],
+      "normalizedText": "stadium .",
+      "overlayPath": "tmp/keeper-segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/overlay.png",
+      "overlayUrl": "/api/earth/segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/overlay",
+      "prompts": {
+        "box": null,
+        "points": null,
+        "text": "stadium .",
+        "threshold": 0.35
+      },
+      "rejectedDetections": [
+        {
+          "box": [
+            4.917943954467773,
+            1.583463191986084,
+            1868.16845703125,
+            906.1478881835938
+          ],
+          "reason": "near_full_frame_detection",
+          "score": 0.7175918221473694
+        }
+      ],
+      "resultUrl": "/api/earth/segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/result",
+      "sourcePath": "tmp/keeper-segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/source.png",
+      "sourceUrl": "/api/earth/segmentation/9d2c55d2-53b8-49de-9652-7e3224bed812/source",
+      "viewSnapshot": null,
+      "warnings": [
+        "已排除1个近全屏候选，不能作为可靠地物定位；可增加颜色/形状描述或改用点框。"
+      ],
+      "width": 1874,
+      "sourceSha256": "d22e1a7c6fe352cb75a23fd5eef8760537ea57d97a1ce09f99c3ccd6afb220f1",
+      "measuredForegroundPixels": 0
+    }
+  ],
+  "initialFailure": {
+    "coordinateSystem": "image_pixels",
+    "detectedCount": 2,
+    "elapsedMs": 1124,
+    "georeferenced": false,
+    "height": 912,
+    "id": "bdaa6814-593a-405d-bd69-a72da86eb1e0",
+    "instances": [
+      {
+        "areaPixels": 1689623,
+        "bbox": [
+          0,
+          0,
+          1874,
+          912
+        ],
+        "detectionScore": 0.5190337300300598,
+        "id": 1,
+        "label": "stadium building",
+        "samPredictedIoU": 0.9453125
+      },
+      {
+        "areaPixels": 1689623,
+        "bbox": [
+          0,
+          0,
+          1874,
+          912
+        ],
+        "detectionScore": 0.2934044599533081,
+        "id": 2,
+        "label": "stadium building",
+        "samPredictedIoU": 0.9453125
+      }
+    ],
+    "limited": false,
+    "maskPath": "tmp/keeper-segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/mask.png",
+    "maskUrl": "/api/earth/segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/mask",
+    "metadataPath": "tmp/keeper-segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/result.json",
+    "mode": "text",
+    "models": [
+      "grounding-dino-tiny",
+      "sam2.1-hiera-small"
+    ],
+    "normalizedText": "stadium . building  .",
+    "overlayPath": "tmp/keeper-segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/overlay.png",
+    "overlayUrl": "/api/earth/segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/overlay",
+    "resultUrl": "/api/earth/segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/result",
+    "sourcePath": "tmp/keeper-segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/source.png",
+    "sourceUrl": "/api/earth/segmentation/bdaa6814-593a-405d-bd69-a72da86eb1e0/source",
+    "viewSnapshot": {
+      "camera": {
+        "heading": 0,
+        "height": 1700,
+        "latitude": 39.9915,
+        "longitude": 116.39060000000002,
+        "tilt": 0
+      },
+      "capturedAt": 1796705546271,
+      "coordinateSystem": "image_pixels",
+      "height": 912,
+      "revision": 0,
+      "sceneToken": "fc79b737-3cf7-4291-a7e0-12ad9db8c472",
+      "width": 1874
+    },
+    "width": 1874
+  },
+  "validation": {
+    "unitPassed": 388,
+    "unitIgnored": 1,
+    "httpIntegrationPassed": true,
+    "sameScreenshotAcrossAllFinalModes": true,
+    "manualVisualReview": "Masks locate stadium roof; point/box fit roof ring more tightly. No manual annotation ground truth or measured IoU. Generic class queries can fail or oversegment; full-frame candidate rejection verified.",
+    "notValidated": [
+      "geographic reprojection",
+      "all-object recall",
+      "production accuracy",
+      "multi-user load/HA",
+      "long-run availability"
+    ]
+  },
+  "driverRepair": {
+    "kernel": "580.178.04",
+    "hostNvml": "580.196.07",
+    "action": "Restored 33 missing versioned files from already-mounted running container; removed stale missing persistence-socket CDI mount, backed up CDI. Did not replace current library symlinks, reload kernel driver, reboot node, or restart LLM pods.",
+    "remaining": "Host driver/library versions still require reconciliation in a maintenance window."
+  }
+}
