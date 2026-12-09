@@ -317,13 +317,13 @@
 .agent-menu-separator{height:1px;background:#ededf1;margin:5px 7px}
 
 /* Single-line directory toolbar; keep actions visible when the path is long. */
-.project-browser-bar{display:flex;align-items:center;flex:none;gap:8px;min-height:52px;padding:8px 12px;box-sizing:border-box;overflow:hidden}
+.project-browser-bar{display:flex;align-items:center;flex:none;gap:8px;height:46px;min-height:46px;padding:0 12px;box-sizing:border-box;overflow:hidden}
 .project-browser-bar>.btn{flex:none;white-space:nowrap}
 .project-browser-bar .project-browser-location{flex:1;min-width:0;margin:0 4px;padding:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 .project-browser-bar .project-browser-status{flex:0 1 auto;max-width:35%;margin:0;padding:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .project-browser-bar .project-browser-status:empty{display:none}
 .project-browser-bar .primary{margin-left:0}
-@media(max-width:560px){.project-browser-bar{gap:5px;padding:8px}.project-browser-bar>.btn{padding:6px 8px}.project-browser-bar .project-browser-status{max-width:25%}}
+@media(max-width:560px){.project-browser-bar{gap:5px;padding:0 8px}.project-browser-bar>.btn{padding:6px 8px}.project-browser-bar .project-browser-status{max-width:25%}}
 
 .project-code-editor.ace_editor{font-size:15px;line-height:1.6}
 
@@ -353,7 +353,7 @@
 
 .agent-task-plan .plan-blocked span:first-child{color:#a56721}.agent-task-plan .plan-skipped span:first-child{color:#777780}.agent-task-plan .agent-plan-reason{margin-left:60px;color:#777780;overflow-wrap:anywhere}
 
-.project-browser-bar>.project-browser-icon-button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:6px}.project-browser-icon-button svg{width:20px;height:20px;flex:none}
+.project-browser-bar>.project-browser-icon-button{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:6px;box-sizing:border-box}.project-browser-icon-button svg{width:18px;height:18px;flex:none}
 
 .agent-message.user.is-editing{width:100%;max-width:100%;box-sizing:border-box}.agent-message.user.is-editing .agent-message-edit{width:100%;min-width:0}.agent-message-edit textarea{min-height:min(180px,55vh);max-height:55vh;line-height:1.65;overflow-y:auto}.agent-edit-actions{flex-wrap:wrap}
 
