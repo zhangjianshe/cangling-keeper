@@ -57,7 +57,7 @@ pub(crate) fn title(name: &str) -> &str {
 pub(crate) fn excluded(name: &str) -> bool {
     matches!(
         name,
-        ".git"
+        ".git" | ".keeper-trash"
             | ".ssh"
             | ".aws"
             | ".gnupg"

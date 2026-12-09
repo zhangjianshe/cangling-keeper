@@ -566,6 +566,19 @@ pub(crate) async fn dispatch(
             store.conn.execute("UPDATE agent_sessions SET pinned=?2 WHERE id=?1",params![session,pinned]).map_err(|e|e.to_string())?;
             Ok(json!({"pinned":pinned}))
         }
+        "agent_project_entry_trash" => {
+            let project=text(&args,"projectId")?;let action=text(&args,"action")?;
+            let value=args["path"].as_str().unwrap_or("").to_owned();let account=text(&args,"account")?;
+            let confirmed=args["confirmed"].as_bool().unwrap_or(false);
+            let core=core.clone();
+            tokio::task::spawn_blocking(move || {
+                let store=core.store.lock().map_err(|e|e.to_string())?;
+                if crate::agent_account::owner(&store)?!=account{return Err("账号已切换，请重新打开项目数据".into());}
+                let directory:String=store.conn.query_row("SELECT directory FROM agent_projects WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM agent_project_trash WHERE project_id=?1)",[project],|r|r.get(0)).map_err(|_|"项目不存在或已在回收站")?;
+                let root=cap_std::fs::Dir::open_ambient_dir(directory,cap_std::ambient_authority()).map_err(|_|"项目目录不可访问")?;
+                crate::agent_actions::recycle_entry(&root,&action,&value,confirmed)
+            }).await.map_err(|_|"回收站操作失败".to_string())?
+        }
         "agent_project_entry_create" => {
             let project=text(&args,"projectId")?;let parent=text(&args,"parent")?;let name=text(&args,"name")?;
             let directory=match args["kind"].as_str(){Some("directory")=>true,Some("file")=>false,_=>return Err("无效的创建类型".into())};

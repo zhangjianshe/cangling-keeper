@@ -899,6 +899,32 @@ mod tests {
         Arc::new(AtomicBool::new(false))
     }
     #[test]
+    #[cfg(target_os="linux")]
+    fn recycle_files_and_directories_without_overwriting() {
+        let (dir, root)=fixture();
+        std::fs::write(dir.join("sub/example.txt"),"original").unwrap();
+        assert!(recycle_entry(&root,"delete","sub",false).is_err());
+        assert!(recycle_entry(&root,"delete",".",true).is_err());
+        assert!(recycle_entry(&root,"delete","../outside",true).is_err());
+        let result=recycle_entry(&root,"delete","sub",true).unwrap();
+        assert!(!dir.join("sub").exists());
+        let list=recycle_entry(&root,"list","",false).unwrap();
+        assert_eq!(list["entries"].as_array().unwrap().len(),1);
+        assert_eq!(list["entries"][0]["path"],"sub");
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        assert!(recycle_entry(&root,"restore",result["id"].as_str().unwrap(),false).is_err());
+        std::fs::remove_dir(dir.join("sub")).unwrap();
+        recycle_entry(&root,"restore",result["id"].as_str().unwrap(),false).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("sub/example.txt")).unwrap(),"original");
+        let file=recycle_entry(&root,"delete","sub/example.txt",false).unwrap();
+        recycle_entry(&root,"restore",file["id"].as_str().unwrap(),false).unwrap();
+        assert_eq!(recycle_entry(&root,"list","",false).unwrap()["entries"].as_array().unwrap().len(),0);
+        assert!(recycle_entry(&root,"delete",".keeper-trash",true).is_err());
+        std::os::unix::fs::symlink(std::env::temp_dir(),dir.join("link")).unwrap();
+        assert!(recycle_entry(&root,"delete","link",true).is_err());
+        drop(root);std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn upload_preserves_existing_files_and_rejects_escape() {
         let (dir, root) = fixture();
         upload_entry(&root,"sub","binary.bin", &[0,255,1]).unwrap();
@@ -1397,4 +1423,67 @@ pub(crate) fn upload_entry(root:&Dir,parent:&str,name:&str,bytes:&[u8])->Result<
     })();
     let _=parent.remove_file(&temporary);
     result.map_err(|e|if e.kind()==std::io::ErrorKind::AlreadyExists{"同名文件或目录已存在，未覆盖".into()}else{format!("上传保存失败：{e}")})
+}
+
+// Move within opened directory capabilities; never replace a concurrent destination.
+fn move_no_replace(from:&Dir,source:&Path,to:&Dir,destination:&Path)->Result<(),String>{
+    #[cfg(target_os="linux")] {
+        use std::{os::{fd::AsRawFd,unix::ffi::OsStrExt},ffi::CString};
+        let source=CString::new(source.as_os_str().as_bytes()).map_err(|_|"无效路径")?;
+        let destination=CString::new(destination.as_os_str().as_bytes()).map_err(|_|"无效路径")?;
+        let result=unsafe{libc::renameat2(from.as_raw_fd(),source.as_ptr(),to.as_raw_fd(),destination.as_ptr(),libc::RENAME_NOREPLACE)};
+        if result==0 {return Ok(());}return Err(format!("移动失败，原文件已保留：{}",std::io::Error::last_os_error()));
+    }
+    #[cfg(not(target_os="linux"))] {let _=(from,source,to,destination);Err("当前平台暂不支持安全移入和恢复回收站".into())}
+}
+
+/// Project-local recycle bin. Manifest is durable before moving content; incomplete buckets
+/// are never listed. Restoring to an existing path fails rather than overwriting user work.
+pub(crate) fn recycle_entry(root:&Dir,action:&str,value:&str,confirmed:bool)->Result<Value,String>{
+    let _guard=WRITES.lock().map_err(|_|"文件写入锁异常")?;
+    const TRASH:&str=".keeper-trash";
+    match root.create_dir(TRASH){Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.to_string())}
+    no_links(root,Path::new(TRASH),false)?;
+    let trash=root.open_dir(TRASH).map_err(|e|e.to_string())?;
+    if action=="list" {
+        let mut entries=Vec::new();
+        for entry in trash.entries().map_err(|e|e.to_string())? {
+            let entry=entry.map_err(|e|e.to_string())?;let id=entry.file_name().to_string_lossy().to_string();
+            if uuid::Uuid::parse_str(&id).is_err()||entry.file_type().map_err(|e|e.to_string())?.is_symlink(){continue;}
+            let bucket=trash.open_dir(&id).map_err(|e|e.to_string())?;
+            if bucket.symlink_metadata("content").is_err(){continue;}
+            if let Ok(bytes)=bucket.read("entry.json") {if let Ok(mut item)=serde_json::from_slice::<Value>(&bytes){item["id"]=json!(id);entries.push(item);}}
+        }
+        entries.sort_by_key(|e|std::cmp::Reverse(e["deletedAt"].as_u64().unwrap_or(0)));
+        return Ok(json!({"entries":entries}));
+    }
+    if action=="restore" {
+        uuid::Uuid::parse_str(value).map_err(|_|"无效的回收记录")?;
+        no_links(&trash,Path::new(value),false)?;
+        let bucket=trash.open_dir(value).map_err(|_|"回收记录不存在")?;
+        let item:Value=serde_json::from_slice(&bucket.read("entry.json").map_err(|e|e.to_string())?).map_err(|_|"回收记录损坏")?;
+        let target=path(item["path"].as_str().ok_or("回收路径缺失")?,false)?;
+        let parent=target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        no_links(root,parent,false)?;let parent=root.open_dir(parent).map_err(|_|"原目录已不存在，请先重新创建原目录")?;
+        let name=Path::new(target.file_name().ok_or("无效文件名")?);
+        if parent.symlink_metadata(name).is_ok(){return Err("原位置已有同名文件或目录，未覆盖；请先重命名现有条目再恢复".into());}
+        no_links(&bucket,Path::new("content"),false)?;
+        move_no_replace(&bucket,Path::new("content"),&parent,name)?;
+        let _=bucket.remove_file("entry.json");let _=trash.remove_dir(value);
+        return Ok(json!({"restored":true,"path":target.to_string_lossy()}));
+    }
+    if action!="delete"{return Err("不支持的回收站操作".into());}
+    let target=path(value,false)?;no_links(root,&target,false)?;
+    let parent=target.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent=root.open_dir(parent).map_err(|e|e.to_string())?;let name=Path::new(target.file_name().ok_or("无效文件名")?);
+    let metadata=parent.symlink_metadata(name).map_err(|e|e.to_string())?;
+    if metadata.is_dir()&&!confirmed&&parent.open_dir(name).map_err(|e|e.to_string())?.entries().map_err(|e|e.to_string())?.next().is_some(){return Err("非空目录需要确认包含所有子目录和文件".into());}
+    if !metadata.is_dir()&&!metadata.is_file(){return Err("不支持此文件类型".into());}
+    let id=uuid::Uuid::new_v4().to_string();trash.create_dir(&id).map_err(|e|e.to_string())?;
+    let bucket=trash.open_dir(&id).map_err(|e|e.to_string())?;
+    let item=json!({"path":value,"type":if metadata.is_dir(){"directory"}else{"file"},"deletedAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()});
+    let mut manifest=bucket.create("entry.json").map_err(|e|e.to_string())?;
+    manifest.write_all(item.to_string().as_bytes()).and_then(|_|manifest.sync_all()).map_err(|e|e.to_string())?;drop(manifest);
+    if let Err(e)=move_no_replace(&parent,name,&bucket,Path::new("content")){let _=bucket.remove_file("entry.json");let _=trash.remove_dir(&id);return Err(e);}
+    Ok(json!({"deleted":true,"id":id}))
 }
