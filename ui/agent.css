@@ -768,8 +768,8 @@
 .agent-compose-toolbar{flex-wrap:nowrap;min-width:0;gap:6px}
 .agent-compose-toolbar>.agent-attachment-add,.agent-compose-toolbar>.agent-send,.agent-compose-toolbar>.agent-stop{flex:0 0 36px}
 .agent-compose-toolbar>.agent-security-control{flex:0 0 auto;min-width:0}
-.agent-compose-toolbar>.profile-picker-wrap{flex:0 1 150px;min-width:0}
-.agent-compose-toolbar #agent-profile-picker{width:100%;min-width:0;white-space:nowrap}
+.agent-compose-toolbar>.profile-picker-wrap{flex:0 1 auto;min-width:0;max-width:170px}
+.agent-compose-toolbar #agent-profile-picker{width:auto;max-width:100%;min-width:0;white-space:nowrap}
 .agent-compose-toolbar>.agent-model-control{flex:0 1 220px;min-width:0;max-width:none;margin-left:auto}
 .agent-compose-toolbar #agent-model-picker{width:100%;min-width:0;max-width:100%;white-space:nowrap}
 .agent-compose-toolbar #agent-model-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -777,7 +777,7 @@
 @container keeper-compose (max-width:520px){
  .agent-compose-toolbar #agent-security-label{display:none}
  .agent-compose-toolbar .agent-security-picker{width:36px;padding:8px}
- .agent-compose-toolbar>.profile-picker-wrap{flex-basis:110px}
+ .agent-compose-toolbar>.profile-picker-wrap{max-width:110px}
 }
 @container keeper-compose (max-width:360px){
  .agent-compose-toolbar>.profile-picker-wrap{display:none}
