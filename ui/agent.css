@@ -893,7 +893,15 @@
 .file-panel-body{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
 .file-panel-list{display:flex;flex-direction:column;width:220px;min-width:170px;max-width:42%;border-right:1px solid #e5e7eb;background:#fafbfd;min-height:0;flex:none}
 .file-panel-list[hidden]{display:none}
+.file-panel-list-tabs{display:flex;gap:4px;padding:6px 8px;border-bottom:1px solid #e5e7eb;background:#f5f7fb;flex:none}
+.file-panel-list-tab{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid transparent;border-radius:6px;background:transparent;color:#5f6b7b;font:inherit;font-size:var(--font-size-caption);font-weight:500;cursor:pointer;white-space:nowrap}
+.file-panel-list-tab:hover{background:#eaf0f8;color:#202b3d}
+.file-panel-list-tab.active{background:#fff;border-color:#d5dce6;color:#2457bd;font-weight:600}
 .file-panel-list-header{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid #eef2f7;flex:none}
+.file-panel-list-header[hidden]{display:none}
+.file-panel-session-empty{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px 10px}
+.file-panel-session-empty .file-panel-list-empty{padding:0}
+.file-panel-switch-project{height:28px;min-height:0;padding:0 10px;font-size:var(--font-size-caption)}
 .file-panel-list-dir{font-size:var(--font-size-caption);font-weight:600;color:#46556b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file-panel-entries{flex:1;min-height:0;overflow:auto;padding:4px}
 .file-panel-entry{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:6px;background:transparent;color:#202b3d;font:inherit;font-size:var(--font-size-caption);text-align:left;cursor:pointer}

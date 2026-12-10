@@ -625,7 +625,7 @@ pub(crate) async fn dispatch(
             let project=text(&args,"projectId")?;
             let directory={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_project_roots::resolve(&store,&project,&args)?};
             let action=args["action"].as_str().unwrap_or("list");
-            let tool=match action {"edit"=>"editor","list"=>"list_directory","read"=>"read_file","image"=>"image",_=>return Err("不支持的浏览操作".into())};
+            let tool=match action {"edit"=>"editor","list"=>"list_directory","read"=>"read_file","image"=>"image","stat"=>"stat",_=>return Err("不支持的浏览操作".into())};
             let mut request=json!({"path":args.get("path").cloned().unwrap_or(json!("."))});
             if action=="read" {request["startLine"]=args.get("startLine").cloned().unwrap_or(json!(1));request["lineCount"]=json!(200);}
             tokio::task::spawn_blocking(move || {
@@ -638,6 +638,7 @@ pub(crate) async fn dispatch(
                     let bytes=crate::agent_files::image_bytes(&root,path)?;
                     return Ok(json!({"mimeType":mime,"data":base64::engine::general_purpose::STANDARD.encode(&bytes),"size":bytes.len()}));
                 }
+                if tool=="stat"{return crate::agent_files::file_stat(&root,request["path"].as_str().ok_or("无效路径")?);}
                 if tool=="editor"{return crate::agent_files::editor_text(&root,request["path"].as_str().ok_or("无效路径")?);}
                 crate::agent_files::execute(&root,tool,&request,std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),|_|{})
             }).await.map_err(|_|"读取项目目录失败".to_string())?

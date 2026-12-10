@@ -647,6 +647,17 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   }
 
   const outputFileVerifyCache=new Map();
+  let sessionOutputByMessage=new Map(),sessionOutputScope='';
+  function syncFilePanelSessionFiles(){
+    const dedup=new Map();
+    for(const items of sessionOutputByMessage.values()){
+      for(const item of items){
+        const key=(item.rootId||'main')+':'+item.path;
+        dedup.set(key,item);
+      }
+    }
+    agent.filePanel?.setSessionFiles?.(Array.from(dedup.values()).reverse());
+  }
   function openProjectFileInSplit(filePath,rootId='main'){
     const projectId=agent.detail.session?.projectId || agent.project;
     const project=agent.projects.find(p=>p.id===projectId);
@@ -676,20 +687,32 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     const projectId=agent.detail.session?.projectId || agent.project;
     if(!projectId)return;
     const applied=window.keeperFileOutputs.collectAppliedOutputFiles(runs);
-    const candidates=window.keeperFileOutputs.extractMentionedCandidatePaths(entry,runs)
-      .filter(path=>!applied.some(item=>item.rootId==='main' && item.path===path));
+    const task=agent.detail.tasks?.find(t=>t.responseId===entry.id);
+    const windowRange=window.keeperFileOutputs.turnTimeWindow(entry,runs,task);
+    const candidates=windowRange
+      ? window.keeperFileOutputs.extractMentionedCandidatePaths(entry,runs)
+        .filter(path=>!applied.some(item=>item.rootId==='main' && item.path===path))
+      : [];
     const section=element('section','agent-output-files');
     section.setAttribute('aria-label','输出文件');
     const heading=element('span','agent-output-files-label','输出文件');
     const list=element('div','agent-output-files-list');
     section.append(heading,list);
     const seen=new Set();
+    const collected=[];
     const appendItems=items=>{
+      let added=false;
       for(const item of items){
         const key=(item.rootId||'main')+':'+item.path;
         if(seen.has(key))continue;
         seen.add(key);
+        collected.push(item);
         list.append(createOutputFileLink(item));
+        added=true;
+      }
+      if(added){
+        sessionOutputByMessage.set(entry.id,[...collected]);
+        syncFilePanelSessionFiles();
       }
       if(list.childElementCount && !section.isConnected){
         const anchor=message.querySelector(':scope > .agent-reply-actions');
@@ -699,19 +722,18 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     appendItems(applied);
     if(!candidates.length)return;
     const epoch=agent.identityEpoch || 0,sessionId=agent.selected;
-    const cacheKey=JSON.stringify([epoch,projectId,entry.id,candidates]);
+    const cacheKey=JSON.stringify([epoch,projectId,entry.id,windowRange.start,windowRange.end,candidates]);
     let pending=outputFileVerifyCache.get(cacheKey);
     if(Array.isArray(pending)){appendItems(pending);return;}
     if(!pending){
-      const dirs=[...new Set(candidates.map(p=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'.'))].slice(0,8);
-      pending=Promise.all(dirs.map(dir=>invoke('agent_project_browse',{projectId,rootId:'main',path:dir,action:'list'}).then(data=>[dir,data]).catch(()=>[dir,null]))).then(results=>{
-        const existing=new Set();
-        for(const [dir,data] of results){
-          for(const item of data?.entries || []){
-            if(item.type==='file')existing.add(dir==='.'?item.name:dir+'/'+item.name);
-          }
-        }
-        const verified=candidates.filter(path=>existing.has(path)).map(path=>({path,rootId:'main',workspaceDirectory:'',created:false,verified:true}));
+      pending=Promise.all(candidates.map(path=>
+        invoke('agent_project_browse',{projectId,rootId:'main',path,action:'stat'})
+          .then(stat=>[path,stat])
+          .catch(()=>[path,null])
+      )).then(results=>{
+        const verified=results
+          .filter(([,stat])=>window.keeperFileOutputs.isModifiedInTurn(stat,windowRange))
+          .map(([path])=>({path,rootId:'main',workspaceDirectory:'',created:false,verified:true}));
         outputFileVerifyCache.set(cacheKey,verified);
         return verified;
       });
@@ -822,6 +844,8 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
       return body;
     }
     container.dataset.signature=signature;container.replaceChildren();
+    const nextOutputScope=JSON.stringify([agent.identityEpoch||0,agent.ownerKey||'guest',agent.selected||'',agent.detail.session?.projectId||'']);
+    sessionOutputScope=nextOutputScope;sessionOutputByMessage=new Map();syncFilePanelSessionFiles();
     $('#agent-welcome').hidden=agent.detail.messages.length>0 || agent.detail.runs.length>0;
     const entries=[...visibleMessages().map(m=>({...m,kind:'message'})),...agent.detail.runs.filter(run=>!run.responseId).map(run=>({...run,kind:'run'}))].sort((a,b)=>a.createdAt-b.createdAt);
     let replyNumber=0;
@@ -1311,7 +1335,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   async function refreshAccountSessions(){
     agent.taskSummaryOpen?.clear();agent.executionHistoryOpen?.clear();agent.projectBrowser?.reset();fullAccessFinish?.(false);if(llmRemote && !$('#llm-server-modal').classList.contains('hidden'))closeLlm();$('#cis-model-admin').hidden=true;$('#cis-model-admin-list').replaceChildren();$('#cis-model-usage').hidden=true;$('#cis-model-usage-content').replaceChildren();
     const epoch=agent.identityEpoch=(agent.identityEpoch || 0)+1;clearTimeout(agent.timer);++agent.generation;
-    ++mcpLoadSequence;$('#mcp-list').replaceChildren();$('#mcp-status').textContent='';closeMcp();loadMcp();outputFileVerifyCache.clear();agent.earth?.reset();agent.filePanel?.reset();agent.guidance?.reset();agent.profiles?.reset();agent.history?.reset();agent.attachments?.reset();agent.speech?.reset();agent.drafts?.reset();agent.runExperience?.reset();agent.titleEditor?.cancel(false);agent.editing=null;agent.sessionNavigation=null;agent.loadingSession=null;agent.sessionLoadError=null;agent.selected=null;agent.sessions=[];agent.projects=[];agent.detail={messages:[],runs:[],tasks:[],modelPending:false};$('#agent-input').value='';renderSessions();renderProjects();renderConversation();closeSecurityMenu();
+    ++mcpLoadSequence;$('#mcp-list').replaceChildren();$('#mcp-status').textContent='';closeMcp();loadMcp();outputFileVerifyCache.clear();sessionOutputByMessage=new Map();sessionOutputScope='';agent.earth?.reset();agent.filePanel?.reset();agent.guidance?.reset();agent.profiles?.reset();agent.history?.reset();agent.attachments?.reset();agent.speech?.reset();agent.drafts?.reset();agent.runExperience?.reset();agent.titleEditor?.cancel(false);agent.editing=null;agent.sessionNavigation=null;agent.loadingSession=null;agent.sessionLoadError=null;agent.selected=null;agent.sessions=[];agent.projects=[];agent.detail={messages:[],runs:[],tasks:[],modelPending:false};$('#agent-input').value='';renderSessions();renderProjects();renderConversation();closeSecurityMenu();
     try{await bootstrap();if(epoch!==agent.identityEpoch)return;const saved=localStorage.getItem(sessionStorageKey());if(saved && await select(saved)){await agent.earth?.restore();return;}const session=agent.sessions[0]?.id;if(session)await select(session);}
     catch(error){if(epoch===agent.identityEpoch)notice(String(error));}
   }

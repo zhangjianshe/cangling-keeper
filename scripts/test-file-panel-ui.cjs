@@ -95,7 +95,8 @@ async function runPanelTests() {
   assert.equal(chatBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(fileBtn.getAttribute('aria-pressed'), 'false');
 
-  // Toggle open file browser from top-right button.
+  // Toggle open file browser from top-right button -> defaults to "本次对话" tab.
+  agent.filePanel.setSessionFiles([{ path: 'docs/report.md', rootId: 'main', workspaceDirectory: '' }]);
   fileBtn.click();
   for (let i = 0; i < 6; i++) await flush();
   assert(agent.filePanel.isOpen());
@@ -105,6 +106,14 @@ async function runPanelTests() {
   assert(!d.querySelector('.file-panel-list').hidden);
   assert.equal(fileBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(chatBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(d.querySelector('.file-panel-list-tab[data-scope="session"]').getAttribute('aria-selected'), 'true');
+  assert.equal(d.querySelectorAll('.file-panel-entry').length, 1);
+  assert.equal(d.querySelector('.file-panel-entry').dataset.path, 'docs/report.md');
+
+  // Switch to "项目目录" tab to browse full project files.
+  d.querySelector('.file-panel-list-tab[data-scope="project"]').click();
+  for (let i = 0; i < 6; i++) await flush();
+  assert.equal(d.querySelector('.file-panel-list-tab[data-scope="project"]').getAttribute('aria-selected'), 'true');
   assert.equal(d.querySelectorAll('.file-panel-entry').length, 3);
 
   // Open Markdown file in right split pane -> preview by default, strips scripts, relative link opens HTML!
@@ -193,16 +202,23 @@ async function runPanelTests() {
     ['main:docs/report.md', 'extra:index.html']
   );
 
-  // Mentioned paths only extracted when command/mcp succeeded, and rejects unsafe paths.
+  // Mentioned paths only extracted from assistant text (not ls/find stdout), skips read_file paths, and rejects unsafe paths.
   assert.deepEqual(
     Array.from(out.extractMentionedCandidatePaths({ content: '查看 `report.html`' }, [])),
     []
   );
   const candidates = out.extractMentionedCandidatePaths(
-    { content: '已生成 `out/summary.md`、[`可视化`](chart.html) 以及 ../secret.html 和 https://example.com/a.html' },
-    [{ status: 'succeeded', tool: 'run_command', output: '{"stdout":"wrote out/summary.md"}' }]
+    { content: '已生成 `out/summary.md`、[`可视化`](chart.html)、参考了 `README.md` 以及 ../secret.html 和 https://example.com/a.html' },
+    [
+      { status: 'succeeded', tool: 'read_file', arguments: { path: 'README.md' } },
+      { status: 'succeeded', tool: 'run_command', output: '{"stdout":"README.md\\nTODO.md\\nold.md\\n"}' },
+    ]
   );
   assert.deepEqual(Array.from(candidates), ['chart.html', 'out/summary.md']);
+  const win = out.turnTimeWindow({ createdAt: 1700000020000 }, [], { createdAt: 1700000020000, updatedAt: 1700000030000 });
+  assert.equal(out.isModifiedInTurn({ exists: true, isFile: true, modifiedAtMs: 1700000025000 }, win), true);
+  assert.equal(out.isModifiedInTurn({ exists: true, isFile: true, modifiedAtMs: 1700000005000 }, win), false, 'old pre-existing files must be excluded');
+  assert.equal(out.isModifiedInTurn({ exists: false, isFile: false }, win), false);
 
   dom.window.close();
 }
@@ -252,11 +268,17 @@ async function runAgentOutputLinksIntegrationTest() {
           return sessionSnapshot;
         }
         if (command === 'agent_project_browse') {
+          if (args.action === 'stat') {
+            if (args.path === 'dashboard.html') return { exists: true, isFile: true, size: 220, modifiedAtMs: 1700000026000 };
+            if (args.path === 'old-doc.md') return { exists: true, isFile: true, size: 90, modifiedAtMs: 1700000001000 };
+            return { exists: false, isFile: false };
+          }
           if (args.action === 'list') {
             return {
               entries: [
                 { name: 'report.md', type: 'file', size: 120 },
                 { name: 'dashboard.html', type: 'file', size: 220 },
+                { name: 'old-doc.md', type: 'file', size: 90 },
               ],
             };
           }
@@ -277,8 +299,8 @@ async function runAgentOutputLinksIntegrationTest() {
     streamingMessageId: 'm2',
     model: { servers: [], activeId: '' },
     messages: [
-      { id: 'm1', role: 'user', content: '生成报告与网页', createdAt: 1000 },
-      { id: 'm2', role: 'assistant', content: '已完成，详见 [报告](report.md) 与 `dashboard.html`（以及不存在的 `ghost.html`）。', createdAt: 2000, modelMetadata: { source: 'llm', model: 'demo' } },
+      { id: 'm1', role: 'user', content: '生成报告与网页', createdAt: 1700000010000 },
+      { id: 'm2', role: 'assistant', content: '已完成，详见 [报告](report.md) 与 `dashboard.html`（参考了旧文档 `old-doc.md` 以及不存在的 `ghost.html`）。', createdAt: 1700000020000, modelMetadata: { source: 'llm', model: 'demo' } },
     ],
     runs: [
       {
@@ -298,7 +320,7 @@ async function runAgentOutputLinksIntegrationTest() {
         output: JSON.stringify({ exitCode: 0, stdout: 'generated dashboard.html' }),
       },
     ],
-    tasks: [{ responseId: 'm2', status: 'model', step: 2, createdAt: 2000, updatedAt: 2500 }],
+    tasks: [{ responseId: 'm2', status: 'model', step: 2, createdAt: 1700000020000, updatedAt: 1700000025000 }],
   };
 
   for (const file of [
@@ -324,7 +346,7 @@ async function runAgentOutputLinksIntegrationTest() {
     ...sessionSnapshot,
     modelPending: false,
     streamingMessageId: null,
-    tasks: [{ responseId: 'm2', status: 'complete', step: 2, createdAt: 2000, updatedAt: 3000 }],
+    tasks: [{ responseId: 'm2', status: 'complete', step: 2, createdAt: 1700000020000, updatedAt: 1700000030000 }],
   };
   listeners.get('agent-model-finished')?.({ payload: { sessionId: 's1', messageId: 'm2', status: 'complete' } });
   for (let i = 0; i < 16; i++) await flush();
@@ -333,7 +355,15 @@ async function runAgentOutputLinksIntegrationTest() {
   assert.deepEqual(
     links.map(a => a.dataset.filePath),
     ['report.md', 'dashboard.html'],
-    'appends verified written and command-generated output files, omitting non-existent ghost.html'
+    'appends only files created/modified in this turn, omitting old-doc.md and non-existent ghost.html'
+  );
+
+  // Opening top-right "文件浏览" lists only this conversation's files (not old-doc.md).
+  d.querySelector('.file-panel-toggle').click();
+  for (let i = 0; i < 8; i++) await flush();
+  assert.deepEqual(
+    [...d.querySelectorAll('.file-panel-entry')].map(el => el.dataset.path),
+    ['dashboard.html', 'report.md']
   );
 
   // Clicking appended HTML link opens right split file pane directly to HTML preview.

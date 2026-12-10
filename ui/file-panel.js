@@ -74,12 +74,23 @@
       run.status === 'succeeded' && (run.tool === 'run_command' || String(run.tool || '').startsWith('mcp_'))
     );
     if (!hasGenerator) return [];
-    const sources = [String(entry?.content || '')];
+    const readOnlyPaths = new Set();
     for (const run of runs || []) {
-      if (run.status === 'succeeded' && (run.tool === 'run_command' || String(run.tool || '').startsWith('mcp_')) && run.output) {
-        sources.push(String(run.output).slice(0, 12000));
+      let args = run.arguments || {};
+      if (typeof args === 'string') {
+        try { args = JSON.parse(args); } catch { args = {}; }
+      }
+      if (run.tool === 'read_file' && args?.path) {
+        const p = normalizeRelativePath(args.path);
+        if (p) readOnlyPaths.add(p);
+      } else if (run.tool === 'read_files' && Array.isArray(args?.files)) {
+        for (const f of args.files) {
+          const p = normalizeRelativePath(f?.path);
+          if (p) readOnlyPaths.add(p);
+        }
       }
     }
+    const source = String(entry?.content || '');
     const found = new Set();
     const linkRe = /\[[^\]]{1,120}\]\(([^)\s]{1,260})\)/g;
     const codeRe = /`([^`\n]{1,260})`/g;
@@ -87,16 +98,43 @@
     const tryAdd = raw => {
       const normalized = normalizeRelativePath(raw);
       if (!normalized || !DISCOVERABLE_FILE_RE.test(normalized)) return;
+      if (readOnlyPaths.has(normalized)) return;
       if (normalized.startsWith('.git/') || normalized.startsWith('node_modules/') || normalized.startsWith('target/')) return;
       found.add(normalized);
     };
-    for (const source of sources) {
-      let match;
-      while ((match = linkRe.exec(source))) tryAdd(match[1].split('#')[0].split('?')[0]);
-      while ((match = codeRe.exec(source))) tryAdd(match[1]);
-      while ((match = tokenRe.exec(source))) tryAdd(match[1]);
+    let match;
+    while ((match = linkRe.exec(source))) tryAdd(match[1].split('#')[0].split('?')[0]);
+    while ((match = codeRe.exec(source))) tryAdd(match[1]);
+    while ((match = tokenRe.exec(source))) tryAdd(match[1]);
+    return Array.from(found).slice(0, 12);
+  }
+
+  function turnTimeWindow(entry, runs, task) {
+    const starts = [];
+    const ends = [];
+    const pushNum = (arr, value) => {
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) arr.push(n);
+    };
+    pushNum(starts, task?.createdAt);
+    pushNum(ends, task?.updatedAt);
+    for (const run of runs || []) {
+      pushNum(starts, run.createdAt);
+      pushNum(ends, run.updatedAt || run.createdAt);
     }
-    return Array.from(found).slice(0, 16);
+    pushNum(starts, entry?.displayCreatedAt || entry?.createdAt);
+    pushNum(ends, entry?.displayCreatedAt || entry?.createdAt);
+    if (!starts.length || !ends.length) return null;
+    const start = Math.min(...starts);
+    const end = Math.max(start, ...ends);
+    return { start, end };
+  }
+
+  function isModifiedInTurn(stat, window) {
+    if (!stat || stat.exists !== true || stat.isFile !== true || !window) return false;
+    const mtime = Number(stat.modifiedAtMs);
+    if (!Number.isFinite(mtime) || mtime <= 0) return false;
+    return mtime >= window.start - 2000 && mtime <= window.end + 5000;
   }
 
   function collectAppliedOutputFiles(runs) {
@@ -130,6 +168,8 @@
     isOutputFilePath,
     collectAppliedOutputFiles,
     extractMentionedCandidatePaths,
+    turnTimeWindow,
+    isModifiedInTurn,
   };
 
   window.createKeeperFilePanel = ({ agent, invoke, showConversation }) => {
@@ -215,20 +255,33 @@
 
     const body = node('div', 'file-panel-body');
     const listPane = node('aside', 'file-panel-list');
-    listPane.setAttribute('aria-label', '项目文件列表');
+    listPane.setAttribute('aria-label', '文件列表');
+    const listTabs = node('div', 'file-panel-list-tabs');
+    listTabs.setAttribute('role', 'tablist');
+    listTabs.setAttribute('aria-label', '文件范围');
+    const sessionTabBtn = node('button', 'file-panel-list-tab', '本次对话');
+    sessionTabBtn.type = 'button';
+    sessionTabBtn.setAttribute('role', 'tab');
+    sessionTabBtn.dataset.scope = 'session';
+    const projectTabBtn = node('button', 'file-panel-list-tab', '项目目录');
+    projectTabBtn.type = 'button';
+    projectTabBtn.setAttribute('role', 'tab');
+    projectTabBtn.dataset.scope = 'project';
+    listTabs.append(sessionTabBtn, projectTabBtn);
+
     const listHeader = node('div', 'file-panel-list-header');
     const upBtn = iconButton('上级目录', 'm6 10 6-6 6 6M12 4v16');
     upBtn.disabled = true;
     const listDirLabel = node('span', 'file-panel-list-dir', '根目录');
     listHeader.append(upBtn, listDirLabel);
     const listEntries = node('div', 'file-panel-entries');
-    listPane.append(listHeader, listEntries);
+    listPane.append(listTabs, listHeader, listEntries);
 
     const viewer = node('div', 'file-panel-viewer');
     const emptyHint = node('div', 'file-panel-empty');
     emptyHint.append(
-      node('strong', '', '项目文件浏览'),
-      node('p', '', '选择左侧文件查看内容，或点击对话中的输出文件链接直接预览 Markdown、HTML、图片与文本。')
+      node('strong', '', '本次对话文件'),
+      node('p', '', '左侧列出本次对话输出的文件，点击即可预览 Markdown、HTML、图片与文本；也可切换到“项目目录”浏览全部项目文件。')
     );
     const markdownView = node('article', 'file-panel-markdown agent-markdown');
     markdownView.hidden = true;
@@ -257,6 +310,8 @@
     let currentFile = null;
     let currentContent = null;
     let viewMode = 'preview';
+    let listScope = 'session';
+    let sessionFiles = [];
     let showList = true;
     let sequence = 0;
     let epoch = 0;
@@ -309,6 +364,68 @@
       toggleTreeBtn.setAttribute('aria-pressed', String(showList));
     }
 
+    function syncScopeTabs() {
+      const isSession = listScope === 'session';
+      sessionTabBtn.setAttribute('aria-selected', String(isSession));
+      projectTabBtn.setAttribute('aria-selected', String(!isSession));
+      sessionTabBtn.classList.toggle('active', isSession);
+      projectTabBtn.classList.toggle('active', !isSession);
+      listHeader.hidden = isSession;
+      rootSelect.hidden = isSession || availableRoots.length < 2;
+    }
+
+    function renderSessionFileList() {
+      listEntries.replaceChildren();
+      if (!sessionFiles.length) {
+        const empty = node('div', 'file-panel-session-empty');
+        empty.append(node('p', 'file-panel-list-empty', '本次对话暂无输出文件'));
+        const browseProjectBtn = node('button', 'btn file-panel-switch-project', '浏览项目目录');
+        browseProjectBtn.type = 'button';
+        browseProjectBtn.onclick = () => switchListScope('project');
+        empty.append(browseProjectBtn);
+        listEntries.append(empty);
+        return;
+      }
+      for (const item of sessionFiles) {
+        const itemRoot = item.rootId || 'main';
+        const displayPath = (item.workspaceDirectory ? item.workspaceDirectory + '/' : '') + item.path;
+        const badge = fileBadge(item.path);
+        const btn = node('button', 'file-panel-entry file-panel-session-entry');
+        btn.type = 'button';
+        btn.dataset.path = item.path;
+        btn.dataset.rootId = itemRoot;
+        btn.classList.toggle('active', currentFile === item.path && rootId === itemRoot);
+        btn.title = displayPath;
+        btn.append(
+          node('span', 'agent-output-file-badge is-' + badge.kind, badge.label),
+          node('span', 'file-panel-entry-name', displayPath)
+        );
+        btn.onclick = () => {
+          rootId = itemRoot;
+          if (availableRoots.some(r => r.id === rootId)) rootSelect.value = rootId;
+          loadFile(item.path);
+        };
+        listEntries.append(btn);
+      }
+    }
+
+    function switchListScope(nextScope) {
+      listScope = nextScope === 'project' ? 'project' : 'session';
+      syncScopeTabs();
+      if (listScope === 'session') {
+        renderSessionFileList();
+      } else if (project) {
+        loadDirectory(currentDir || '.', !!currentFile);
+      }
+    }
+
+    function setSessionFiles(files) {
+      sessionFiles = Array.isArray(files) ? files : [];
+      if (isOpen() && listScope === 'session') {
+        renderSessionFileList();
+      }
+    }
+
     function syncHeaderButtons() {
       const open = isOpen();
       if (headerButton) headerButton.setAttribute('aria-pressed', String(open));
@@ -328,6 +445,8 @@
       rootCrumb.type = 'button';
       rootCrumb.onclick = () => {
         showList = true;
+        listScope = 'project';
+        syncScopeTabs();
         syncListVisibility();
         loadDirectory('.');
       };
@@ -349,6 +468,8 @@
             btn.type = 'button';
             btn.onclick = () => {
               showList = true;
+              listScope = 'project';
+              syncScopeTabs();
               syncListVisibility();
               loadDirectory(partial);
             };
@@ -477,7 +598,7 @@
         }
         if (!availableRoots.some(r => r.id === rootId)) rootId = 'main';
         rootSelect.value = rootId;
-        rootSelect.hidden = availableRoots.length < 2;
+        rootSelect.hidden = listScope === 'session' || availableRoots.length < 2;
         return true;
       } catch {
         availableRoots = [];
@@ -560,7 +681,10 @@
       currentFile = normalized;
       viewMode = (MARKDOWN_RE.test(normalized) || HTML_RE.test(normalized)) ? 'preview' : 'source';
       renderPathBar();
-      listEntries.querySelectorAll('.file-panel-entry').forEach(btn => btn.classList.toggle('active', btn.dataset.path === normalized));
+      listEntries.querySelectorAll('.file-panel-entry').forEach(btn => {
+        const btnRoot = btn.dataset.rootId || activeRoot;
+        btn.classList.toggle('active', btn.dataset.path === normalized && btnRoot === activeRoot);
+      });
 
       try {
         if (IMAGE_RE.test(normalized)) {
@@ -620,6 +744,8 @@
       rootId = 'main';
       availableRoots = [];
       currentDir = '.';
+      listScope = 'session';
+      sessionFiles = [];
       listEntries.replaceChildren();
     }
 
@@ -634,7 +760,9 @@
       const projectChanged = project?.id !== targetProject.id;
       project = targetProject;
       rootId = options.rootId || (projectChanged ? 'main' : rootId);
+      listScope = options.scope || 'session';
       showList = options.showList !== undefined ? !!options.showList : !options.path;
+      syncScopeTabs();
       syncListVisibility();
 
       main.classList.remove('hidden');
@@ -646,20 +774,26 @@
       syncHeaderButtons();
 
       if (!await updateRoots(seq)) return;
+      syncScopeTabs();
       if (options.path) {
         const normalized = normalizeRelativePath(options.path);
         const parentDir = normalized && normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/')) : '.';
         await loadFile(options.path);
         if (epoch === (agent.identityEpoch || 0) && isOpen() && project === targetProject && currentFile === normalized) {
-          await loadDirectory(parentDir, true);
+          if (listScope === 'session') renderSessionFileList();
+          else await loadDirectory(parentDir, true);
         }
+      } else if (listScope === 'session') {
+        if (projectChanged) clearViewer();
+        renderPathBar();
+        renderSessionFileList();
       } else {
         await loadDirectory(projectChanged ? '.' : currentDir, !projectChanged && !!currentFile);
       }
     }
 
     async function openFile(targetProject, filePath, targetRootId = 'main') {
-      return open(targetProject, { path: filePath, rootId: targetRootId || 'main', showList: false });
+      return open(targetProject, { path: filePath, rootId: targetRootId || 'main', showList: false, scope: 'session' });
     }
 
     async function toggle(targetProject) {
@@ -667,17 +801,23 @@
         hide();
         return;
       }
-      await open(targetProject, { showList: true });
+      await open(targetProject, { showList: true, scope: 'session' });
     }
 
     async function followProject(targetProject) {
       if (!isOpen() || !targetProject || project?.id === targetProject.id) return;
-      await open(targetProject, { rootId: 'main', showList: true });
+      await open(targetProject, { rootId: 'main', showList: true, scope: listScope });
     }
 
+    sessionTabBtn.onclick = () => switchListScope('session');
+    projectTabBtn.onclick = () => switchListScope('project');
     toggleTreeBtn.onclick = () => {
       showList = !showList;
       syncListVisibility();
+      if (showList) {
+        if (listScope === 'session') renderSessionFileList();
+        else if (project) loadDirectory(currentDir || '.', !!currentFile);
+      }
     };
     previewModeBtn.onclick = () => {
       viewMode = 'preview';
@@ -697,7 +837,10 @@
       const dirToReload = currentDir;
       if (fileToReload) {
         await loadFile(fileToReload);
-        await loadDirectory(dirToReload, true);
+        if (listScope === 'session') renderSessionFileList();
+        else await loadDirectory(dirToReload, true);
+      } else if (listScope === 'session') {
+        renderSessionFileList();
       } else {
         await loadDirectory(dirToReload);
       }
@@ -731,6 +874,7 @@
       modeGroupContainer.append(headerButton);
     }
 
+    syncScopeTabs();
     syncListVisibility();
     syncHeaderButtons();
 
@@ -739,6 +883,7 @@
       openFile,
       toggle,
       followProject,
+      setSessionFiles,
       hide,
       reset,
       isOpen,

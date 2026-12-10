@@ -750,6 +750,15 @@ pub(crate) fn editor_text(root:&Dir,raw:&str)->Result<Value,String>{
 
 }
 
+pub(crate) fn file_stat(root:&Dir,raw:&str)->Result<Value,String>{
+    let scope=Scope{dir:root.try_clone().map_err(|_|"无法打开项目")?,cancel:Arc::new(AtomicBool::new(false)),deadline:Instant::now()+Duration::from_secs(8),visited:0,bytes:0};
+    let path=scope.path(raw)?;
+    let meta=match scope.dir.symlink_metadata(&path){Ok(meta)=>meta,Err(_)=>return Ok(json!({"exists":false,"isFile":false}))};
+    if meta.file_type().is_symlink() || !meta.is_file(){return Ok(json!({"exists":false,"isFile":false}));}
+    let modified_at_ms=meta.modified().ok().and_then(|t|t.into_std().duration_since(std::time::UNIX_EPOCH).ok()).map(|d|d.as_millis() as i64);
+    Ok(json!({"exists":true,"isFile":true,"size":meta.len(),"modifiedAtMs":modified_at_ms}))
+}
+
 pub(crate) fn image_bytes(root:&Dir,raw:&str)->Result<Vec<u8>,String>{
     let scope=Scope{dir:root.try_clone().map_err(|_|"无法打开项目")?,cancel:Arc::new(AtomicBool::new(false)),deadline:Instant::now()+Duration::from_secs(8),visited:0,bytes:0};
     let path=scope.path(raw)?;
