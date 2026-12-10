@@ -919,7 +919,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
         }
         if(entry.role==='assistant' || entry.role==='user'){
           const metadata=entry.modelMetadata || {},available=metadata.source==='llm' && !!metadata.serverId && !!metadata.requestedModel;
-          const regenerate=element('button','agent-regenerate','↻ 重新生成');regenerate.type='button';regenerate.dataset.available=String(available);regenerate.title=available?'使用本条回复原来的模型和上下文重新生成':'未记录原模型，无法重新生成';
+          const regenerate=element('button','agent-regenerate','↻ 尝试另一种回答');regenerate.type='button';regenerate.dataset.available=String(available);regenerate.title=available?'使用本条回复原来的模型和上下文尝试另一种回答':'未记录原模型，无法尝试另一种回答';
           regenerate.onclick=()=>regenerateReply(entry.id);
           const footer=element('div','agent-reply-actions');
           if(entry.role==='assistant')footer.append(regenerate);
