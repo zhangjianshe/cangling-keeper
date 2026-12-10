@@ -862,3 +862,5 @@
 .keeper-project-root-row span {flex:1;min-width:0;overflow-wrap:anywhere;}
 .keeper-project-root-row button {flex:none;}
 .project-browser-root-select {max-width:180px;height:32px;min-width:80px;}
+
+.agent-run-command-summary{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:inherit;color:inherit}

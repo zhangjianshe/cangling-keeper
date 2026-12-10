@@ -1,0 +1,16 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync(require('path').join(__dirname,'../ui/agent.js'),'utf8');
+const start=src.indexOf('  function toolActivitySummary('),end=src.indexOf('  function runCard(',start);
+const context={};vm.createContext(context);vm.runInContext(src.slice(start,end),context);
+const summary=context.toolActivitySummary;
+assert.equal(summary({tool:'run_command',arguments:{command:'python3 -m unittest\n -v'}}),'python3 -m unittest -v');
+assert.equal(summary({tool:'run_tests',review:{command:'python3 -m unittest discover -s tests'}}),'python3 -m unittest discover -s tests');
+assert.equal(summary({tool:'read_files',arguments:{files:[{path:'app.py'},{path:'tests/test_app.py'}]}}),'app.py, tests/test_app.py');
+assert.equal(summary({tool:'search_files',arguments:{query:'total',path:'src'}}),'total · src');
+assert.equal(summary({tool:'apply_patch',review:{path:'app.py'},arguments:{content:'never display'}}),'app.py');
+assert.equal(summary({tool:'unknown_mcp',arguments:{password:'private'}}),'');
+assert.equal(summary({tool:'read_file',arguments:'broken json'}),'');
+const masked=summary({tool:'run_command',arguments:{command:'TOKEN=private curl --password "secret value" -H "Authorization: Bearer abc" https://user:pass@example.org'}});
+for(const value of ['private','secret value','Bearer abc','user:pass'])assert(!masked.includes(value));
+assert.equal(summary({tool:'run_command',arguments:{command:'x'.repeat(1000)}}).length,240);
+console.log('PASS tool summaries: commands, paths, searches, malformed arguments, bounded length and common credential masking');

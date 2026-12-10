@@ -1048,6 +1048,20 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     if(run.tool==='list_directory')return path==='.agents' || path==='.agents/skills' || path.startsWith('.agents/skills/');
     return run.tool==='read_file' && path.startsWith('.agents/skills/');
   }
+  function toolActivitySummary(run){
+    let args=run.arguments || {};if(typeof args==='string'){try{args=JSON.parse(args);}catch{args={};}}
+    if(!args || typeof args!=='object')args={};
+    const review=run.review || {};
+    let text='';
+    if(['run_command','run_tests','ssh_execute'].includes(run.tool))text=review.command || args.command || '';
+    else if(run.tool==='read_files')text=Array.isArray(args.files)?args.files.map(f=>f?.path).filter(Boolean).join(', '):'';
+    else if(run.tool==='search_files')text=[args.query || args.pattern,args.path || '.'].filter(Boolean).join(' · ');
+    else if(['read_file','write_file','apply_patch','list_directory'].includes(run.tool))text=review.path || args.path || (run.tool==='list_directory'?'.':'');
+    // Keep previews bounded and avoid surfacing common credential arguments in the timeline.
+    return String(text).replace(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi,'$1[隐藏凭证]@')
+      .replace(/((?:--)?[\w-]*(?:password|passwd|token|secret|api[_-]?key)[\w-]*\s*(?:=|:)\s*|--(?:password|passwd|token|secret|api[_-]?key)\s+)(?:"[^"]*"|'[^']*'|[^\s;]+)/gi,'$1[隐藏]')
+      .replace(/\bBearer\s+[^\s'";]+/gi,'Bearer [隐藏]').replace(/\s+/g,' ').trim().slice(0,240);
+  }
   function runCard(run,openStates,showApprovalActions=false){
     const card=element('details','agent-run agent-compact-run'+(run.responseId?' agent-model-tool':''));card.dataset.runId=run.id;card.open=run.status==='pending_approval' || openStates?.get(run.id) || false;
     const header=element('summary','agent-run-summary');
@@ -1070,7 +1084,9 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     const title=run.tool==='load_skill'?'加载技能 · '+(run.arguments?.name || ''):run.review?.kind==='mcp'?'MCP · '+run.review.server+' · '+run.review.tool:titleFor(run.tool);
     let reused=false;try{reused=JSON.parse(run.output || '{}').reused===true;}catch{}
     const toggle=element('span','agent-run-details-toggle',card.open?'收起':'详情');
-    header.append(icon,element('strong','agent-run-title',title),element('span','run-state',reused?'已复用':statusNames[run.status] || run.status),toggle);card.append(header);
+    const caption=element('strong','agent-run-title',title),summary=toolActivitySummary(run);
+    if(summary){const preview=element('span','agent-run-command-summary',' · '+summary);preview.title=summary;caption.append(preview);}
+    header.append(icon,caption,element('span','run-state',reused?'已复用':statusNames[run.status] || run.status),toggle);card.append(header);
     card.ontoggle=()=>{toggle.textContent=card.open?'收起':'详情';};
     if(run.responseId){
       if(run.review?.approvalReason)card.append(element('div','agent-approval-audit',(run.review.approvalSource==='policy'?'自动批准 · ':'需要确认 · ')+run.review.approvalReason));
