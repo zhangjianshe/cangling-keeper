@@ -772,7 +772,8 @@
 .agent-compose-toolbar #agent-profile-picker{width:auto;max-width:100%;min-width:0;white-space:nowrap}
 .agent-compose-toolbar>.agent-model-control{flex:0 1 220px;min-width:0;max-width:none;margin-left:auto}
 .agent-compose-toolbar #agent-model-picker{width:100%;min-width:0;max-width:100%;white-space:nowrap}
-.agent-compose-toolbar #agent-model-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Reserve vertical glyph space while retaining horizontal ellipsis for long model names. */
+.agent-compose-toolbar #agent-model-label{display:block;min-width:0;line-height:1.5;padding-block:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent-compose-toolbar .agent-profile-model-label{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;line-height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container keeper-compose (max-width:520px){
  .agent-compose-toolbar #agent-security-label{display:none}
