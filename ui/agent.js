@@ -7,6 +7,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   agent.projectBrowser=window.createKeeperProjectBrowser?.({invoke,agent,showConversation});
   const projectDirectoryButton=document.createElement('button');projectDirectoryButton.type='button';projectDirectoryButton.className='guidance-trigger';projectDirectoryButton.textContent='项目数据';projectDirectoryButton.onclick=()=>{const project=agent.projects.find(p=>p.id===(agent.detail.session?.projectId || agent.project));if(project)agent.projectBrowser?.open(project);};document.querySelector('.agent-header-tools').prepend(projectDirectoryButton);
   agent.earth=window.createKeeperEarth?.({agent,invoke,showConversation});
+  agent.filePanel=window.createKeeperFilePanel?.({agent,invoke,showConversation});
   agent.earthWorkbench=window.createKeeperEarthWorkbench?.({agent,invoke,select,switchProject,notice});
   window.keeperThreadNav=window.createKeeperThreadNav?.();
   const statusNames = {running:'正在执行',pending_approval:'等待确认',succeeded:'已完成',failed:'执行失败',rejected:'已取消',interrupted:'执行中断',stopped:'已停止',approved:'已确认'};
@@ -229,7 +230,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
       if(agent.detail.sessionId===session){
         for(const key of ['runs','tasks']){const id=key==='runs'?'id':'responseId';for(const current of agent.detail[key] || []){const index=(data[key] || []).findIndex(v=>v[id]===current[id]);if(index<0)(data[key] ||= []).push(current);else if((current.updatedAt || 0)>(data[key][index].updatedAt || 0))data[key][index]=current;}}
       }
-      agent.sessionNavigation=null;agent.loadingSession=null;agent.sessionLoadError=null;agent.detail=data;if(data.session?.projectId){agent.project=data.session.projectId;const project=agent.projects.find(p=>p.id===agent.project);if(project)agent.earth?.followProject?.(project)?.catch(error=>notice(String(error)));}agent.history?.remember(data.session);renderModel(data.model);localStorage.setItem(sessionStorageKey(),session);renderProjects();renderSessions();renderConversation();poll();notice();if(focusInput)$('#agent-input').focus();return true;
+      agent.sessionNavigation=null;agent.loadingSession=null;agent.sessionLoadError=null;agent.detail=data;if(data.session?.projectId){agent.project=data.session.projectId;const project=agent.projects.find(p=>p.id===agent.project);if(project){agent.earth?.followProject?.(project)?.catch(error=>notice(String(error)));agent.filePanel?.followProject?.(project)?.catch(error=>notice(String(error)));}}agent.history?.remember(data.session);renderModel(data.model);localStorage.setItem(sessionStorageKey(),session);renderProjects();renderSessions();renderConversation();poll();notice();if(focusInput)$('#agent-input').focus();return true;
     }catch(error){if(generation===agent.generation){agent.sessionNavigation=null;agent.loadingSession=null;if(String(error).includes('不属于当前账号'))clearSelected();else if(switching){agent.sessionLoadError=String(error);renderConversation();}else poll();notice(String(error));}return false;}
   }
   function poll(){
@@ -645,6 +646,83 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     return saved || null;
   }
 
+  const outputFileVerifyCache=new Map();
+  function openProjectFileInSplit(filePath,rootId='main'){
+    const projectId=agent.detail.session?.projectId || agent.project;
+    const project=agent.projects.find(p=>p.id===projectId);
+    if(!project || !agent.filePanel)return;
+    agent.filePanel.openFile(project,filePath,rootId || 'main').catch(error=>notice(String(error)));
+  }
+  function createOutputFileLink(item){
+    const badge=window.keeperFileOutputs.fileBadge(item.path);
+    const link=element('a','agent-output-file-link');
+    link.href='#file='+encodeURIComponent((item.rootId||'main')+':'+item.path);
+    link.dataset.filePath=item.path;
+    link.dataset.rootId=item.rootId||'main';
+    const displayPath=(item.workspaceDirectory?item.workspaceDirectory+'/':'')+item.path;
+    link.title='在右侧窗口中打开 '+displayPath;
+    link.setAttribute('aria-label','打开输出文件 '+displayPath);
+    link.append(
+      element('span','agent-output-file-badge is-'+badge.kind,badge.label),
+      element('span','agent-output-file-name',displayPath),
+      element('span','agent-output-file-action','打开')
+    );
+    link.onclick=event=>{event.preventDefault();openProjectFileInSplit(item.path,item.rootId);};
+    return link;
+  }
+  function renderOutputFiles(message,entry,runs){
+    if(!window.keeperFileOutputs)return;
+    if(agent.detail.modelPending && agent.detail.streamingMessageId===entry.id)return;
+    const projectId=agent.detail.session?.projectId || agent.project;
+    if(!projectId)return;
+    const applied=window.keeperFileOutputs.collectAppliedOutputFiles(runs);
+    const candidates=window.keeperFileOutputs.extractMentionedCandidatePaths(entry,runs)
+      .filter(path=>!applied.some(item=>item.rootId==='main' && item.path===path));
+    const section=element('section','agent-output-files');
+    section.setAttribute('aria-label','输出文件');
+    const heading=element('span','agent-output-files-label','输出文件');
+    const list=element('div','agent-output-files-list');
+    section.append(heading,list);
+    const seen=new Set();
+    const appendItems=items=>{
+      for(const item of items){
+        const key=(item.rootId||'main')+':'+item.path;
+        if(seen.has(key))continue;
+        seen.add(key);
+        list.append(createOutputFileLink(item));
+      }
+      if(list.childElementCount && !section.isConnected){
+        const anchor=message.querySelector(':scope > .agent-reply-actions');
+        if(anchor)message.insertBefore(section,anchor);else message.append(section);
+      }
+    };
+    appendItems(applied);
+    if(!candidates.length)return;
+    const epoch=agent.identityEpoch || 0,sessionId=agent.selected;
+    const cacheKey=JSON.stringify([epoch,projectId,entry.id,candidates]);
+    let pending=outputFileVerifyCache.get(cacheKey);
+    if(Array.isArray(pending)){appendItems(pending);return;}
+    if(!pending){
+      const dirs=[...new Set(candidates.map(p=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'.'))].slice(0,8);
+      pending=Promise.all(dirs.map(dir=>invoke('agent_project_browse',{projectId,rootId:'main',path:dir,action:'list'}).then(data=>[dir,data]).catch(()=>[dir,null]))).then(results=>{
+        const existing=new Set();
+        for(const [dir,data] of results){
+          for(const item of data?.entries || []){
+            if(item.type==='file')existing.add(dir==='.'?item.name:dir+'/'+item.name);
+          }
+        }
+        const verified=candidates.filter(path=>existing.has(path)).map(path=>({path,rootId:'main',workspaceDirectory:'',created:false,verified:true}));
+        outputFileVerifyCache.set(cacheKey,verified);
+        return verified;
+      });
+      outputFileVerifyCache.set(cacheKey,pending);
+    }
+    pending.then(verified=>{
+      if(epoch!==(agent.identityEpoch || 0) || sessionId!==agent.selected || !message.isConnected)return;
+      appendItems(verified);
+    });
+  }
+
   function renderCisExportDownloads(message,entry){
     const session=agent.selected;
     if(!/^[a-zA-Z0-9_-]{1,80}$/.test(session || ''))return;
@@ -907,9 +985,11 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
           }
         }
         if(entry.role==='assistant'){
+          const replyRuns=agent.detail.runs.filter(run=>run.responseId===entry.id);
           collapseExecutionProcess(message,entry);
+          renderOutputFiles(message,entry,replyRuns);
           renderCisExportDownloads(message,entry);
-          renderPlanProgress(message,entry,agent.detail.runs.filter(run=>run.responseId===entry.id));
+          renderPlanProgress(message,entry,replyRuns);
         }
         agent.attachments?.decorate(message,entry);
         if(entry.role==='user' && agent.editing?.session===agent.selected && agent.editing.id===entry.id){
@@ -1188,8 +1268,18 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
     $('#agent-settings-menu').hidden=false;$('#agent-settings-toggle').setAttribute('aria-expanded','true');
     $('#agent-menu-account').focus();
   }
-  function showConversation(keepEarth=false){if(!keepEarth && !agent.earth?.showWithConversation(agent.project||agent.detail.session?.projectId))agent.earth?.hide();agent.profiles?.hide();agent.projectBrowser?.hide();$('#keeper-account').classList.add('hidden');$('#keeper-settings').classList.add('hidden');$('#agent-main').classList.remove('hidden');}
-  function openSettings(page){agent.earth?.hide();
+  $('#agent-messages').addEventListener('click',event=>{
+    const link=event.target.closest?.('.agent-message-body a[href]');
+    if(!link || !window.keeperFileOutputs)return;
+    const rawHref=link.getAttribute('href') || '';
+    if(!rawHref || rawHref.startsWith('#') || rawHref.startsWith('/') || rawHref.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawHref))return;
+    const clean=window.keeperFileOutputs.normalizeRelativePath(rawHref.split('#')[0].split('?')[0]);
+    if(!clean || !/\.[a-z0-9]{1,10}$/i.test(clean))return;
+    event.preventDefault();
+    openProjectFileInSplit(clean,'main');
+  });
+  function showConversation(keepEarth=false){if(!keepEarth && !agent.earth?.showWithConversation(agent.project||agent.detail.session?.projectId))agent.earth?.hide();if(!keepEarth && agent.filePanel?.isOpen?.()){const project=agent.projects.find(p=>p.id===(agent.project||agent.detail.session?.projectId));if(project)agent.filePanel.followProject(project).catch(error=>notice(String(error)));}agent.profiles?.hide();agent.projectBrowser?.hide();$('#keeper-account').classList.add('hidden');$('#keeper-settings').classList.add('hidden');$('#agent-main').classList.remove('hidden');agent.filePanel?.syncHeaderButtons?.();}
+  function openSettings(page){agent.earth?.hide();agent.filePanel?.hide();
     agent.profiles?.hide();agent.projectBrowser?.hide();closeAccountMenu();$('#agent-main').classList.add('hidden');
     $('#keeper-account').classList.toggle('hidden',page!=='profile');
     $('#keeper-settings').classList.toggle('hidden',page!=='security');
@@ -1221,7 +1311,7 @@ function countsForContinuation(runs,status){return runs.filter(r=>r.status===sta
   async function refreshAccountSessions(){
     agent.taskSummaryOpen?.clear();agent.executionHistoryOpen?.clear();agent.projectBrowser?.reset();fullAccessFinish?.(false);if(llmRemote && !$('#llm-server-modal').classList.contains('hidden'))closeLlm();$('#cis-model-admin').hidden=true;$('#cis-model-admin-list').replaceChildren();$('#cis-model-usage').hidden=true;$('#cis-model-usage-content').replaceChildren();
     const epoch=agent.identityEpoch=(agent.identityEpoch || 0)+1;clearTimeout(agent.timer);++agent.generation;
-    ++mcpLoadSequence;$('#mcp-list').replaceChildren();$('#mcp-status').textContent='';closeMcp();loadMcp();agent.earth?.reset();agent.guidance?.reset();agent.profiles?.reset();agent.history?.reset();agent.attachments?.reset();agent.speech?.reset();agent.drafts?.reset();agent.runExperience?.reset();agent.titleEditor?.cancel(false);agent.editing=null;agent.sessionNavigation=null;agent.loadingSession=null;agent.sessionLoadError=null;agent.selected=null;agent.sessions=[];agent.projects=[];agent.detail={messages:[],runs:[],tasks:[],modelPending:false};$('#agent-input').value='';renderSessions();renderProjects();renderConversation();closeSecurityMenu();
+    ++mcpLoadSequence;$('#mcp-list').replaceChildren();$('#mcp-status').textContent='';closeMcp();loadMcp();outputFileVerifyCache.clear();agent.earth?.reset();agent.filePanel?.reset();agent.guidance?.reset();agent.profiles?.reset();agent.history?.reset();agent.attachments?.reset();agent.speech?.reset();agent.drafts?.reset();agent.runExperience?.reset();agent.titleEditor?.cancel(false);agent.editing=null;agent.sessionNavigation=null;agent.loadingSession=null;agent.sessionLoadError=null;agent.selected=null;agent.sessions=[];agent.projects=[];agent.detail={messages:[],runs:[],tasks:[],modelPending:false};$('#agent-input').value='';renderSessions();renderProjects();renderConversation();closeSecurityMenu();
     try{await bootstrap();if(epoch!==agent.identityEpoch)return;const saved=localStorage.getItem(sessionStorageKey());if(saved && await select(saved)){await agent.earth?.restore();return;}const session=agent.sessions[0]?.id;if(session)await select(session);}
     catch(error){if(epoch===agent.identityEpoch)notice(String(error));}
   }

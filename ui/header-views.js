@@ -15,13 +15,16 @@
   icon(data,'项目数据','M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7h18');
   group.append(chat,skills,data);tools.prepend(group);
   const panel=main.querySelector('.keeper-project-browser');
+  const workspace=main.querySelector('.agent-content-workspace');
   function sync(){
     const files=main.classList.contains('project-content-view');
     const guidance=files && panel?.getAttribute('aria-label')?.endsWith('技能列表');
+    const fileSplit=!!workspace?.classList.contains('has-file-panel');
     skills.setAttribute('aria-pressed',String(!!guidance));data.setAttribute('aria-pressed',String(files&&!guidance));
-    if(files)chat.setAttribute('aria-pressed','false');
+    if(files || fileSplit)chat.setAttribute('aria-pressed','false');
   }
   new MutationObserver(sync).observe(main,{attributes:true,attributeFilter:['class']});
   if(panel)new MutationObserver(sync).observe(panel,{attributes:true,attributeFilter:['aria-label']});
+  if(workspace)new MutationObserver(sync).observe(workspace,{attributes:true,attributeFilter:['class']});
   sync();
 })();

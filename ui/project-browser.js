@@ -164,8 +164,8 @@
    }catch(e){if(version===seq)status.textContent='不可预览：'+String(e);}
   }
   up.onclick=()=>loadDirectory(path.includes('/')?path.slice(0,path.lastIndexOf('/')):'.');refresh.onclick=()=>guidanceMode?loadGuidance():loadDirectory(path);
-  async function open(value){agent.earth?.hide();guidanceMode=false;recycleButton.hidden=false;uploadButton.hidden=false;newFile.disabled=newDirectory.disabled=false;up.hidden=newFile.hidden=newDirectory.hidden=false;addSkill.hidden=true;closeMenu();const before=seq,identity=agent.identityEpoch;const changed=project?.id!==value.id;if(changed&&(saving||creating||!await discard()||before!==seq||identity!==agent.identityEpoch))return;const resume=!changed&&dirty();if(changed){clearPreview();rootId='main';}project=value;if(!await updateRoots())return;agent.profiles?.hide();for(const id of ['keeper-account','keeper-settings'])document.getElementById(id).classList.add('hidden');const main=document.getElementById('agent-main');main.append(panel);main.classList.remove('hidden');main.classList.add('project-content-view');panel.classList.remove('hidden');panel.setAttribute('aria-label',value.name+' · 项目数据');if(resume)editor.resize();else await loadDirectory('.');}
-  async function openFile(value,target){const epoch=agent.identityEpoch;await open(value);if(epoch!==agent.identityEpoch||project?.id!==value.id||panel.classList.contains('hidden'))return;await loadFile(target);}
+  async function open(value){agent.earth?.hide();agent.filePanel?.hide();guidanceMode=false;recycleButton.hidden=false;uploadButton.hidden=false;newFile.disabled=newDirectory.disabled=false;up.hidden=newFile.hidden=newDirectory.hidden=false;addSkill.hidden=true;closeMenu();const before=seq,identity=agent.identityEpoch;const changed=project?.id!==value.id;if(changed&&(saving||creating||!await discard()||before!==seq||identity!==agent.identityEpoch))return;const resume=!changed&&dirty();if(changed){clearPreview();rootId='main';}project=value;if(!await updateRoots())return;agent.profiles?.hide();for(const id of ['keeper-account','keeper-settings'])document.getElementById(id).classList.add('hidden');const main=document.getElementById('agent-main');main.append(panel);main.classList.remove('hidden');main.classList.add('project-content-view');panel.classList.remove('hidden');panel.setAttribute('aria-label',value.name+' · 项目数据');if(resume)editor.resize();else await loadDirectory('.');}
+  async function openFile(value,target,targetRootId){const epoch=agent.identityEpoch;await open(value);if(epoch!==agent.identityEpoch||project?.id!==value.id||panel.classList.contains('hidden'))return;if(targetRootId&&availableRoots.some(r=>r.id===targetRootId)&&rootId!==targetRootId){rootId=targetRootId;rootSelect.value=rootId;}await loadFile(target);}
   const addSkill=iconButton('添加技能','M12 5v14M5 12h14');addSkill.type='button';addSkill.hidden=true;bar.insertBefore(addSkill,refresh);
   function validGuidance(version,epoch){return guidanceMode&&version===seq&&epoch===agent.identityEpoch&&guidanceSession===agent.selected;}
   async function loadGuidance(){
@@ -211,7 +211,7 @@
     if(kind==='file')await loadFile(parent+'/'+name);
    }catch(e){if(owner===project&&epoch===agent.identityEpoch)status.textContent=String(e);}finally{creating=false;}
   }
-  async function openGuidance(value){agent.earth?.hide();
+  async function openGuidance(value){agent.earth?.hide();agent.filePanel?.hide();
    if(saving||creating||!await discard())return;
    await open(value);guidanceMode=true;rootId='main';rootSelect.value=rootId;rootSelect.hidden=true;recycleButton.hidden=true;uploadButton.hidden=true;guidanceSession=agent.selected;up.hidden=true;newFile.hidden=newDirectory.hidden=false;addSkill.hidden=false;
    panel.setAttribute('aria-label',value.name+' · 技能列表');location.textContent='技能列表';location.title=value.directory;await loadGuidance();

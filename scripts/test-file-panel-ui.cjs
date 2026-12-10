@@ -1,0 +1,365 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { JSDOM } = require('jsdom');
+
+const root = path.resolve(__dirname, '..');
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+async function runPanelTests() {
+  const dom = new JSDOM(
+    '<!doctype html><main id="agent-main"><header class="agent-header"><button id="agent-session-title"></button><div class="agent-header-tools"><button id="agent-guidance-open" class="guidance-trigger">技能列表</button><button class="guidance-trigger">项目数据</button><button id="thread-directory-toggle">会话</button></div><div class="agent-header-modes"></div></header><div class="agent-thread-body"></div><footer class="agent-compose-area"></footer><section class="keeper-project-browser hidden" aria-label="项目数据"></section></main>',
+    { url: 'http://127.0.0.1:7801/', runScripts: 'outside-only' }
+  );
+  const w = dom.window;
+  const d = w.document;
+  w.EventSource = class {
+    constructor() {}
+    addEventListener() {}
+    close() {}
+  };
+  let revoked = 0;
+  w.URL.createObjectURL = () => 'blob:file-panel-image';
+  w.URL.revokeObjectURL = () => { revoked++; };
+
+  for (const file of ['vendor/marked.js', 'vendor/purify.min.js', 'vendor/highlight.min.js', 'vendor/katex/katex.min.js', 'markdown.js', 'earth-panel.js', 'file-panel.js']) {
+    w.eval(fs.readFileSync(path.join(root, 'ui', file), 'utf8'));
+  }
+
+  const browseCalls = [];
+  let deferredRead = null;
+  const files = {
+    'main:docs/report.md': '# 项目报告\n\n<script>alert(1)</script>\n\n[查看页面](../demo.html)',
+    'main:demo.html': '<!doctype html><html><body><h1>可视化</h1><script>window.x=1</script></body></html>',
+    'extra:notes.md': '# 附加目录笔记',
+  };
+  const agent = {
+    projects: [
+      { id: 'p1', name: 'Project One', directory: '/tmp/p1' },
+      { id: 'p2', name: 'Project Two', directory: '/tmp/p2' },
+    ],
+    project: 'p1',
+    identityEpoch: 0,
+    ownerKey: 'guest',
+    detail: { session: { projectId: 'p1' } },
+  };
+  const invoke = async (command, args = {}) => {
+    if (command === 'agent_earth_get') {
+      return { revision: 0, camera: { longitude: 108, latitude: 34, height: 1000000 }, layers: { source: 0, boundaries: true, graticule: false }, overlays: [], images: [] };
+    }
+    if (command === 'agent_earth_ack') return { ok: true };
+    if (command === 'agent_project_roots') {
+      return args.projectId === 'p1'
+        ? [{ id: 'main', name: '主目录', directory: '/tmp/p1', primary: true }, { id: 'extra', name: '附加目录', directory: '/tmp/extra', primary: false }]
+        : [{ id: 'main', name: '主目录', directory: '/tmp/p2', primary: true }];
+    }
+    if (command === 'agent_project_browse') {
+      browseCalls.push(args);
+      if (args.action === 'list') {
+        if (args.path === 'docs') return { entries: [{ name: 'report.md', type: 'file', size: 80 }] };
+        if (args.rootId === 'extra') return { entries: [{ name: 'notes.md', type: 'file', size: 24 }] };
+        return {
+          entries: [
+            { name: 'docs', type: 'directory', size: 0 },
+            { name: 'demo.html', type: 'file', size: 96 },
+            { name: 'chart.svg', type: 'file', size: 40 },
+          ],
+        };
+      }
+      if (args.action === 'image') {
+        return { mimeType: 'image/svg+xml', data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64'), size: 40 };
+      }
+      if (args.action === 'edit') {
+        if (deferredRead) return new Promise(resolve => { deferredRead = resolve; });
+        const key = `${args.rootId || 'main'}:${args.path}`;
+        if (!(key in files)) throw new Error('文件不存在');
+        return { content: files[key], sha256: 'abc', editable: true };
+      }
+    }
+    return {};
+  };
+
+  agent.earth = w.createKeeperEarth({ agent, invoke, showConversation() {} });
+  agent.filePanel = w.createKeeperFilePanel({ agent, invoke, showConversation() {} });
+  w.eval(fs.readFileSync(path.join(root, 'ui/header-views.js'), 'utf8'));
+  await flush();
+
+  // Top-right group should now have 4 buttons: 3 Earth controls + 1 File browser button.
+  const rightButtons = [...d.querySelectorAll('.agent-header-modes .earth-mode-option')];
+  assert.deepEqual(
+    rightButtons.map(btn => btn.getAttribute('aria-label')),
+    ['对话并列', '全屏地球', '新的标签', '文件浏览']
+  );
+  const chatBtn = d.querySelector('.earth-mode-option[aria-label="仅对话"]');
+  const fileBtn = rightButtons[3];
+  assert.equal(chatBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(fileBtn.getAttribute('aria-pressed'), 'false');
+
+  // Toggle open file browser from top-right button.
+  fileBtn.click();
+  for (let i = 0; i < 6; i++) await flush();
+  assert(agent.filePanel.isOpen());
+  assert(d.querySelector('.agent-content-workspace').classList.contains('has-file-panel'));
+  assert(!d.querySelector('.agent-chat-column').hidden);
+  assert(!d.querySelector('.keeper-file-panel').classList.contains('hidden'));
+  assert(!d.querySelector('.file-panel-list').hidden);
+  assert.equal(fileBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(chatBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(d.querySelectorAll('.file-panel-entry').length, 3);
+
+  // Open Markdown file in right split pane -> preview by default, strips scripts, relative link opens HTML!
+  await agent.filePanel.openFile(agent.projects[0], 'docs/report.md', 'main');
+  for (let i = 0; i < 6; i++) await flush();
+  assert.equal(d.querySelector('.file-panel-markdown h1').textContent, '项目报告');
+  assert.equal(d.querySelector('.file-panel-markdown script'), null);
+  assert(!d.querySelector('.file-panel-modes').hidden);
+  assert.equal(d.querySelector('.file-panel-modes [data-mode="preview"]').getAttribute('aria-pressed'), 'true');
+
+  // Switch to source view and back to preview.
+  d.querySelector('.file-panel-modes [data-mode="source"]').click();
+  assert(!d.querySelector('.file-panel-source-wrap').hidden);
+  assert(d.querySelector('.file-panel-source').textContent.includes('# 项目报告'));
+  d.querySelector('.file-panel-modes [data-mode="preview"]').click();
+  assert(!d.querySelector('.file-panel-markdown').hidden);
+
+  // Clicking relative link inside Markdown preview opens demo.html in sandboxed iframe!
+  d.querySelector('.file-panel-markdown a').click();
+  for (let i = 0; i < 6; i++) await flush();
+  const iframe = d.querySelector('.file-panel-html-frame');
+  assert(iframe, 'HTML preview must render inside an iframe');
+  assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts', 'HTML preview sandbox must NOT include allow-same-origin');
+  assert.equal(iframe.getAttribute('referrerpolicy'), 'no-referrer');
+  assert(iframe.srcdoc.includes('<h1>可视化</h1>'));
+  // Switch HTML to source view removes iframe.
+  d.querySelector('.file-panel-modes [data-mode="source"]').click();
+  assert.equal(d.querySelector('.file-panel-html-frame'), null);
+  assert(d.querySelector('.file-panel-source').textContent.includes('<h1>可视化</h1>'));
+
+  // Open file in attached root.
+  await agent.filePanel.openFile(agent.projects[0], 'notes.md', 'extra');
+  for (let i = 0; i < 6; i++) await flush();
+  assert.equal(d.querySelector('.file-panel-markdown h1').textContent, '附加目录笔记');
+  assert.equal(d.querySelector('.file-panel-root-select').value, 'extra');
+
+  // Open image and verify blob URL revocation on switch/close.
+  await agent.filePanel.openFile(agent.projects[0], 'chart.svg', 'main');
+  for (let i = 0; i < 6; i++) await flush();
+  assert.equal(d.querySelector('.file-panel-image img').getAttribute('src'), 'blob:file-panel-image');
+
+  // Opening Earth hides file panel cleanly and revokes image blob URL.
+  await agent.earth.setDisplayMode('split', agent.projects[0]);
+  for (let i = 0; i < 4; i++) await flush();
+  assert(!agent.filePanel.isOpen());
+  assert(revoked >= 1);
+  assert.equal(fileBtn.getAttribute('aria-pressed'), 'false');
+
+  // Opening file panel hides Earth cleanly.
+  fileBtn.click();
+  for (let i = 0; i < 6; i++) await flush();
+  assert(agent.filePanel.isOpen());
+  assert(!agent.earth.isSplit());
+  assert.equal(fileBtn.getAttribute('aria-pressed'), 'true');
+
+  // Clicking 仅对话 closes file panel and restores 仅对话 active state.
+  chatBtn.click();
+  for (let i = 0; i < 4; i++) await flush();
+  assert(!agent.filePanel.isOpen());
+  assert.equal(fileBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(chatBtn.getAttribute('aria-pressed'), 'true');
+
+  // Stale response after account switch must not populate or reopen panel.
+  deferredRead = true;
+  const opening = agent.filePanel.openFile(agent.projects[0], 'demo.html', 'main');
+  await flush();
+  agent.identityEpoch++;
+  agent.filePanel.reset();
+  if (typeof deferredRead === 'function') deferredRead({ content: '<h1>stale</h1>', sha256: 'z', editable: true });
+  await opening;
+  assert(!agent.filePanel.isOpen());
+  assert.equal(d.querySelector('.file-panel-html-frame'), null);
+
+  // Unit checks on keeperFileOutputs extraction.
+  const out = w.keeperFileOutputs;
+  const applied = out.collectAppliedOutputFiles([
+    { status: 'succeeded', tool: 'write_file', review: { kind: 'file', path: 'docs/report.md', rootId: 'main', newFile: true }, output: JSON.stringify({ applied: true }) },
+    { status: 'succeeded', tool: 'apply_patch', review: { kind: 'file', path: 'docs/report.md', rootId: 'main', newFile: false }, output: JSON.stringify({ applied: true }) },
+    { status: 'succeeded', tool: 'write_file', review: { kind: 'file', path: 'index.html', rootId: 'extra', workspaceDirectory: '附加目录', newFile: true }, output: JSON.stringify({ applied: true }) },
+    { status: 'succeeded', tool: 'write_file', review: { kind: 'file', path: 'src/main.rs', rootId: 'main', newFile: false }, output: JSON.stringify({ applied: true }) },
+    { status: 'succeeded', tool: 'write_file', review: { kind: 'file', path: 'undone.md', rootId: 'main', undoneAt: 123 }, output: JSON.stringify({ applied: true }) },
+    { status: 'failed', tool: 'write_file', review: { kind: 'file', path: 'failed.html', rootId: 'main' }, output: JSON.stringify({ applied: false }) },
+  ]);
+  assert.deepEqual(
+    Array.from(applied.map(item => `${item.rootId}:${item.path}`)),
+    ['main:docs/report.md', 'extra:index.html']
+  );
+
+  // Mentioned paths only extracted when command/mcp succeeded, and rejects unsafe paths.
+  assert.deepEqual(
+    Array.from(out.extractMentionedCandidatePaths({ content: '查看 `report.html`' }, [])),
+    []
+  );
+  const candidates = out.extractMentionedCandidatePaths(
+    { content: '已生成 `out/summary.md`、[`可视化`](chart.html) 以及 ../secret.html 和 https://example.com/a.html' },
+    [{ status: 'succeeded', tool: 'run_command', output: '{"stdout":"wrote out/summary.md"}' }]
+  );
+  assert.deepEqual(Array.from(candidates), ['chart.html', 'out/summary.md']);
+
+  dom.window.close();
+}
+
+async function runAgentOutputLinksIntegrationTest() {
+  const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  const dom = new JSDOM(html, { url: 'http://127.0.0.1:7801/', runScripts: 'outside-only' });
+  const w = dom.window;
+  const d = w.document;
+  w.EventSource = class {
+    constructor() {}
+    addEventListener() {}
+    close() {}
+  };
+  w.localStorage.setItem('keeper-agent-session:guest', 's1');
+  w.uiConfirm = async () => true;
+  w.uiPrompt = async () => null;
+  w.URL.createObjectURL = () => 'blob:integration-img';
+  w.URL.revokeObjectURL = () => {};
+  const listeners = new Map();
+  w.__KEEPER__ = {
+    event: {
+      listen(name, handler) {
+        listeners.set(name, handler);
+        return () => listeners.delete(name);
+      },
+    },
+    core: {
+      async invoke(command, args = {}) {
+        if (command === 'get_login_status') return { loggedIn: false };
+        if (command === 'agent_model_config') return { servers: [], activeId: '' };
+        if (command === 'agent_mcp_list') return [];
+        if (command === 'agent_running_sessions') return [];
+        if (command === 'agent_project_roots') return [{ id: 'main', name: '主目录', directory: '/tmp/p1', primary: true }];
+        if (command === 'agent_bootstrap') {
+          return {
+            accountKey: 'guest',
+            projects: [{ id: 'p1', name: '演示项目', directory: '/tmp/p1' }],
+            sessions: [{ id: 's1', projectId: 'p1', title: '生成报告' }],
+            model: { servers: [], activeId: '' },
+            tools: [],
+            hosts: [],
+          };
+        }
+        if (command === 'agent_session') {
+          return sessionSnapshot;
+        }
+        if (command === 'agent_project_browse') {
+          if (args.action === 'list') {
+            return {
+              entries: [
+                { name: 'report.md', type: 'file', size: 120 },
+                { name: 'dashboard.html', type: 'file', size: 220 },
+              ],
+            };
+          }
+          if (args.action === 'edit') {
+            if (args.path === 'report.md') return { content: '# 最终报告\n\n内容正常', sha256: 'h1', editable: true };
+            if (args.path === 'dashboard.html') return { content: '<!doctype html><html><body><h2>仪表盘</h2></body></html>', sha256: 'h2', editable: true };
+          }
+        }
+        return {};
+      },
+    },
+  };
+
+  let sessionSnapshot = {
+    sessionId: 's1',
+    session: { id: 's1', projectId: 'p1', title: '生成报告' },
+    modelPending: true,
+    streamingMessageId: 'm2',
+    model: { servers: [], activeId: '' },
+    messages: [
+      { id: 'm1', role: 'user', content: '生成报告与网页', createdAt: 1000 },
+      { id: 'm2', role: 'assistant', content: '已完成，详见 [报告](report.md) 与 `dashboard.html`（以及不存在的 `ghost.html`）。', createdAt: 2000, modelMetadata: { source: 'llm', model: 'demo' } },
+    ],
+    runs: [
+      {
+        id: 'r1',
+        responseId: 'm2',
+        tool: 'write_file',
+        status: 'succeeded',
+        review: { kind: 'file', path: 'report.md', rootId: 'main', newFile: true },
+        output: JSON.stringify({ applied: true, path: 'report.md' }),
+      },
+      {
+        id: 'r2',
+        responseId: 'm2',
+        tool: 'run_command',
+        status: 'succeeded',
+        review: { kind: 'command', command: 'python3 build.py' },
+        output: JSON.stringify({ exitCode: 0, stdout: 'generated dashboard.html' }),
+      },
+    ],
+    tasks: [{ responseId: 'm2', status: 'model', step: 2, createdAt: 2000, updatedAt: 2500 }],
+  };
+
+  for (const file of [
+    'vendor/marked.js',
+    'vendor/purify.min.js',
+    'vendor/highlight.min.js',
+    'vendor/katex/katex.min.js',
+    'markdown.js',
+    'earth-panel.js',
+    'file-panel.js',
+    'agent.js',
+    'header-views.js',
+  ]) {
+    w.eval(fs.readFileSync(path.join(root, 'ui', file), 'utf8'));
+  }
+
+  for (let i = 0; i < 12; i++) await flush();
+  // While streaming, output file links must NOT be appended yet.
+  assert.equal(d.querySelectorAll('.agent-output-file-link').length, 0, 'output links wait until reply finishes');
+
+  // Finish the reply and trigger model-finished event.
+  sessionSnapshot = {
+    ...sessionSnapshot,
+    modelPending: false,
+    streamingMessageId: null,
+    tasks: [{ responseId: 'm2', status: 'complete', step: 2, createdAt: 2000, updatedAt: 3000 }],
+  };
+  listeners.get('agent-model-finished')?.({ payload: { sessionId: 's1', messageId: 'm2', status: 'complete' } });
+  for (let i = 0; i < 16; i++) await flush();
+
+  const links = [...d.querySelectorAll('.agent-output-file-link')];
+  assert.deepEqual(
+    links.map(a => a.dataset.filePath),
+    ['report.md', 'dashboard.html'],
+    'appends verified written and command-generated output files, omitting non-existent ghost.html'
+  );
+
+  // Clicking appended HTML link opens right split file pane directly to HTML preview.
+  links[1].click();
+  for (let i = 0; i < 10; i++) await flush();
+  assert(d.querySelector('.agent-content-workspace').classList.contains('has-file-panel'));
+  const htmlFrame = d.querySelector('.file-panel-html-frame');
+  assert(htmlFrame);
+  assert(htmlFrame.srcdoc.includes('<h2>仪表盘</h2>'));
+  assert.equal(d.querySelector('.file-panel-toggle').getAttribute('aria-pressed'), 'true');
+
+  // Clicking inline markdown link in assistant reply opens report.md in right split pane.
+  d.querySelector('.agent-message.assistant .agent-message-body a[href="report.md"]').click();
+  for (let i = 0; i < 10; i++) await flush();
+  assert.equal(d.querySelector('.file-panel-markdown h1').textContent, '最终报告');
+
+  // Clean up intervals/timers before exiting.
+  dom.window.close();
+}
+
+(async () => {
+  await runPanelTests();
+  await runAgentOutputLinksIntegrationTest();
+  console.log('PASS: split file browser panel, top-right button, HTML/Markdown preview, and post-reply output file links');
+  process.exit(0);
+})().catch(error => {
+  console.error(error);
+  process.exit(1);
+});

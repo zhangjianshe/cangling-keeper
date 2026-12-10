@@ -1,0 +1,749 @@
+(() => {
+  'use strict';
+
+  const IMAGE_RE = /\.(svg|jpe?g|png|gif|webp|bmp|avif)$/i;
+  const MARKDOWN_RE = /\.(md|markdown|mdx)$/i;
+  const HTML_RE = /\.(html?|xhtml)$/i;
+  const OUTPUT_FILE_RE = /\.(md|markdown|mdx|html?|xhtml|svg|png|jpe?g|gif|webp|bmp|avif|txt|csv)$/i;
+  const DISCOVERABLE_FILE_RE = /\.(md|markdown|mdx|html?|xhtml|svg|png|jpe?g|gif|webp|bmp|avif)$/i;
+
+  function formatFileSize(value) {
+    const bytes = Number(value);
+    if (!Number.isFinite(bytes) || bytes < 0) return '—';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let size = bytes;
+    let index = 0;
+    while (size >= 1024 && index < units.length - 1) {
+      size /= 1024;
+      index++;
+    }
+    return `${Number(size.toFixed(index ? 2 : 0))} ${units[index]}`;
+  }
+
+  function normalizeRelativePath(raw) {
+    if (typeof raw !== 'string') return null;
+    let value = raw.trim().replace(/^['"`<(]+|['"`>),.;:!?]+$/g, '');
+    if (!value || value.length > 320 || /[\x00-\x1f\\]/.test(value)) return null;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value) || value.startsWith('/') || value.startsWith('~')) return null;
+    value = value.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+    if (!value) return null;
+    const parts = value.split('/');
+    if (parts.some(part => !part || part === '.' || part === '..')) return null;
+    return parts.join('/');
+  }
+
+  function resolveRelativePath(baseFile, href) {
+    if (typeof href !== 'string') return null;
+    const clean = href.split('#')[0].split('?')[0].trim();
+    if (!clean || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(clean) || clean.startsWith('/') || clean.startsWith('//')) return null;
+    const baseParts = baseFile && baseFile.includes('/') ? baseFile.split('/').slice(0, -1) : [];
+    const merged = [...baseParts];
+    for (const seg of clean.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') {
+        if (!merged.length) return null;
+        merged.pop();
+      } else {
+        merged.push(seg);
+      }
+    }
+    return normalizeRelativePath(merged.join('/'));
+  }
+
+  function fileBadge(path) {
+    const lower = String(path || '').toLowerCase();
+    if (MARKDOWN_RE.test(lower)) return { label: 'MD', kind: 'markdown' };
+    if (HTML_RE.test(lower)) return { label: 'HTML', kind: 'html' };
+    if (/\.svg$/i.test(lower)) return { label: 'SVG', kind: 'image' };
+    if (IMAGE_RE.test(lower)) return { label: '图片', kind: 'image' };
+    if (/\.csv$/i.test(lower)) return { label: 'CSV', kind: 'data' };
+    if (/\.txt$/i.test(lower)) return { label: 'TXT', kind: 'text' };
+    const ext = lower.includes('.') ? lower.split('.').pop().slice(0, 6).toUpperCase() : '文件';
+    return { label: ext, kind: 'text' };
+  }
+
+  function isOutputFilePath(path) {
+    const normalized = normalizeRelativePath(path);
+    if (!normalized) return false;
+    if (/^keeper-test-[0-9a-f-]+-(stdout|stderr)\.log$/i.test(normalized)) return false;
+    return OUTPUT_FILE_RE.test(normalized);
+  }
+
+  function extractMentionedCandidatePaths(entry, runs) {
+    const hasGenerator = (runs || []).some(run =>
+      run.status === 'succeeded' && (run.tool === 'run_command' || String(run.tool || '').startsWith('mcp_'))
+    );
+    if (!hasGenerator) return [];
+    const sources = [String(entry?.content || '')];
+    for (const run of runs || []) {
+      if (run.status === 'succeeded' && (run.tool === 'run_command' || String(run.tool || '').startsWith('mcp_')) && run.output) {
+        sources.push(String(run.output).slice(0, 12000));
+      }
+    }
+    const found = new Set();
+    const linkRe = /\[[^\]]{1,120}\]\(([^)\s]{1,260})\)/g;
+    const codeRe = /`([^`\n]{1,260})`/g;
+    const tokenRe = /(?:^|[\s（(【\[：:，,、"'`])((?:\.\/)?(?:[\p{L}\p{N}_.-]+\/)*[\p{L}\p{N}_.-]+\.(?:md|markdown|mdx|html?|xhtml|svg|png|jpe?g|gif|webp|bmp|avif))(?=$|[\s）)】\]：:，,、。"'`])/giu;
+    const tryAdd = raw => {
+      const normalized = normalizeRelativePath(raw);
+      if (!normalized || !DISCOVERABLE_FILE_RE.test(normalized)) return;
+      if (normalized.startsWith('.git/') || normalized.startsWith('node_modules/') || normalized.startsWith('target/')) return;
+      found.add(normalized);
+    };
+    for (const source of sources) {
+      let match;
+      while ((match = linkRe.exec(source))) tryAdd(match[1].split('#')[0].split('?')[0]);
+      while ((match = codeRe.exec(source))) tryAdd(match[1]);
+      while ((match = tokenRe.exec(source))) tryAdd(match[1]);
+    }
+    return Array.from(found).slice(0, 16);
+  }
+
+  function collectAppliedOutputFiles(runs) {
+    const map = new Map();
+    for (const run of runs || []) {
+      if (run.status !== 'succeeded' || run.review?.kind !== 'file' || run.review?.undoneAt) continue;
+      let parsed = {};
+      try {
+        parsed = JSON.parse(run.output || '{}');
+      } catch {}
+      if (parsed?.applied !== true) continue;
+      const normalized = normalizeRelativePath(run.review.path);
+      if (!normalized || !isOutputFilePath(normalized)) continue;
+      const rootId = run.review.rootId || 'main';
+      const key = `${rootId}:${normalized}`;
+      map.set(key, {
+        path: normalized,
+        rootId,
+        workspaceDirectory: run.review.workspaceDirectory || '',
+        created: !!run.review.newFile,
+        verified: true,
+      });
+    }
+    return Array.from(map.values());
+  }
+
+  window.keeperFileOutputs = {
+    normalizeRelativePath,
+    resolveRelativePath,
+    fileBadge,
+    isOutputFilePath,
+    collectAppliedOutputFiles,
+    extractMentionedCandidatePaths,
+  };
+
+  window.createKeeperFilePanel = ({ agent, invoke, showConversation }) => {
+    const node = (tag, cls, text) => {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    };
+    const svgIcon = (path, viewBox = '0 0 24 24') => {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', viewBox);
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.7');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      const shape = document.createElementNS(svg.namespaceURI, 'path');
+      shape.setAttribute('d', path);
+      svg.append(shape);
+      return svg;
+    };
+    const iconButton = (label, path, extraClass = '') => {
+      const btn = node('button', 'btn file-panel-icon-btn' + (extraClass ? ' ' + extraClass : ''));
+      btn.type = 'button';
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.append(svgIcon(path));
+      return btn;
+    };
+
+    const main = document.querySelector('#agent-main');
+    if (!main || agent.detachedEarth) return null;
+
+    let workspace = main.querySelector('.agent-content-workspace');
+    let chatColumn = workspace?.querySelector('.agent-chat-column');
+    if (!workspace) {
+      workspace = node('div', 'agent-content-workspace');
+      chatColumn = node('div', 'agent-chat-column');
+      for (const child of [...main.children]) {
+        if (!child.classList.contains('agent-header') && !child.classList.contains('keeper-project-browser')) {
+          chatColumn.append(child);
+        }
+      }
+      workspace.append(chatColumn);
+      main.append(workspace);
+    }
+
+    const panel = node('section', 'keeper-file-panel hidden');
+    panel.setAttribute('aria-label', '文件浏览');
+
+    const bar = node('header', 'file-panel-bar');
+    const toggleTreeBtn = iconButton('显示/隐藏目录', 'M3 4h18v16H3ZM9 4v16');
+    toggleTreeBtn.setAttribute('aria-pressed', 'true');
+    const rootSelect = node('select', 'file-panel-root-select');
+    rootSelect.setAttribute('aria-label', '工作目录');
+    rootSelect.hidden = true;
+    const pathNav = node('nav', 'file-panel-path');
+    pathNav.setAttribute('aria-label', '当前文件路径');
+    const modeGroup = node('div', 'file-panel-modes');
+    modeGroup.setAttribute('role', 'group');
+    modeGroup.setAttribute('aria-label', '显示模式');
+    modeGroup.hidden = true;
+    const previewModeBtn = node('button', 'btn', '预览');
+    previewModeBtn.type = 'button';
+    previewModeBtn.dataset.mode = 'preview';
+    const sourceModeBtn = node('button', 'btn', '源码');
+    sourceModeBtn.type = 'button';
+    sourceModeBtn.dataset.mode = 'source';
+    modeGroup.append(previewModeBtn, sourceModeBtn);
+
+    const refreshBtn = iconButton('刷新', 'M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9');
+    const editExternalBtn = iconButton('在项目数据中打开', 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z');
+    editExternalBtn.hidden = true;
+    const closeBtn = iconButton('关闭文件窗口', 'M18 6 6 18M6 6l12 12', 'file-panel-close');
+
+    bar.append(toggleTreeBtn, rootSelect, pathNav, modeGroup, refreshBtn, editExternalBtn, closeBtn);
+
+    const statusLine = node('div', 'file-panel-status');
+    statusLine.setAttribute('role', 'status');
+    statusLine.hidden = true;
+
+    const body = node('div', 'file-panel-body');
+    const listPane = node('aside', 'file-panel-list');
+    listPane.setAttribute('aria-label', '项目文件列表');
+    const listHeader = node('div', 'file-panel-list-header');
+    const upBtn = iconButton('上级目录', 'm6 10 6-6 6 6M12 4v16');
+    upBtn.disabled = true;
+    const listDirLabel = node('span', 'file-panel-list-dir', '根目录');
+    listHeader.append(upBtn, listDirLabel);
+    const listEntries = node('div', 'file-panel-entries');
+    listPane.append(listHeader, listEntries);
+
+    const viewer = node('div', 'file-panel-viewer');
+    const emptyHint = node('div', 'file-panel-empty');
+    emptyHint.append(
+      node('strong', '', '项目文件浏览'),
+      node('p', '', '选择左侧文件查看内容，或点击对话中的输出文件链接直接预览 Markdown、HTML、图片与文本。')
+    );
+    const markdownView = node('article', 'file-panel-markdown agent-markdown');
+    markdownView.hidden = true;
+    const htmlWrap = node('div', 'file-panel-html-wrap');
+    htmlWrap.hidden = true;
+    const imageView = node('div', 'file-panel-image');
+    imageView.hidden = true;
+    const imageEl = document.createElement('img');
+    imageView.append(imageEl);
+    const sourceWrap = node('div', 'file-panel-source-wrap');
+    sourceWrap.hidden = true;
+    const sourcePre = node('pre', 'file-panel-source');
+    const sourceCode = document.createElement('code');
+    sourcePre.append(sourceCode);
+    sourceWrap.append(sourcePre);
+
+    viewer.append(emptyHint, markdownView, htmlWrap, imageView, sourceWrap);
+    body.append(listPane, viewer);
+    panel.append(bar, statusLine, body);
+    workspace.append(panel);
+
+    let project = null;
+    let rootId = 'main';
+    let availableRoots = [];
+    let currentDir = '.';
+    let currentFile = null;
+    let currentContent = null;
+    let viewMode = 'preview';
+    let showList = true;
+    let sequence = 0;
+    let epoch = 0;
+    let imageUrl = null;
+    let headerButton = null;
+
+    const isOpen = () => !panel.classList.contains('hidden');
+    const isLive = seq => seq === sequence && epoch === (agent.identityEpoch || 0) && isOpen();
+
+    function setStatus(message = '') {
+      statusLine.textContent = message;
+      statusLine.hidden = !message;
+    }
+
+    function clearImage() {
+      imageEl.onload = imageEl.onerror = null;
+      imageEl.removeAttribute('src');
+      imageView.hidden = true;
+      if (imageUrl) {
+        URL.revokeObjectURL(imageUrl);
+        imageUrl = null;
+      }
+    }
+
+    function clearHtml() {
+      htmlWrap.replaceChildren();
+      htmlWrap.hidden = true;
+    }
+
+    function clearViewer() {
+      clearImage();
+      clearHtml();
+      markdownView.replaceChildren();
+      delete markdownView._source;
+      delete markdownView._markdown;
+      markdownView.hidden = true;
+      sourceCode.textContent = '';
+      sourceCode.className = '';
+      sourceWrap.hidden = true;
+      modeGroup.hidden = true;
+      editExternalBtn.hidden = true;
+      emptyHint.hidden = false;
+      currentFile = null;
+      currentContent = null;
+    }
+
+    function syncListVisibility() {
+      listPane.hidden = !showList;
+      panel.classList.toggle('list-collapsed', !showList);
+      toggleTreeBtn.setAttribute('aria-pressed', String(showList));
+    }
+
+    function syncHeaderButtons() {
+      const open = isOpen();
+      if (headerButton) headerButton.setAttribute('aria-pressed', String(open));
+      const chatBtn = main.querySelector('.earth-mode-option[aria-label="仅对话"]');
+      if (chatBtn) {
+        const earthActive = !!agent.earth?.isSplit?.() || !main.querySelector('.keeper-earth')?.classList.contains('hidden');
+        const projectView = main.classList.contains('project-content-view');
+        chatBtn.setAttribute('aria-pressed', String(!open && !earthActive && !projectView));
+      }
+    }
+
+    function renderPathBar() {
+      pathNav.replaceChildren();
+      const target = currentFile || currentDir;
+      const rootLabel = availableRoots.find(r => r.id === rootId)?.name || '根目录';
+      const rootCrumb = node('button', 'file-panel-crumb', rootLabel);
+      rootCrumb.type = 'button';
+      rootCrumb.onclick = () => {
+        showList = true;
+        syncListVisibility();
+        loadDirectory('.');
+      };
+      pathNav.append(rootCrumb);
+      if (target && target !== '.') {
+        const parts = target.split('/');
+        parts.forEach((part, idx) => {
+          const sep = node('span', 'file-panel-crumb-sep', '/');
+          sep.setAttribute('aria-hidden', 'true');
+          pathNav.append(sep);
+          const partial = parts.slice(0, idx + 1).join('/');
+          const isLeafFile = !!currentFile && idx === parts.length - 1;
+          if (isLeafFile) {
+            const label = node('span', 'file-panel-crumb-current', part);
+            label.title = target;
+            pathNav.append(label);
+          } else {
+            const btn = node('button', 'file-panel-crumb', part);
+            btn.type = 'button';
+            btn.onclick = () => {
+              showList = true;
+              syncListVisibility();
+              loadDirectory(partial);
+            };
+            pathNav.append(btn);
+          }
+        });
+      }
+    }
+
+    function highlightSource(text, filePath) {
+      sourceCode.className = '';
+      const ext = filePath && filePath.includes('.') ? filePath.split('.').pop().toLowerCase() : '';
+      const langMap = {
+        md: 'markdown', markdown: 'markdown', mdx: 'markdown',
+        html: 'xml', htm: 'xml', xhtml: 'xml', xml: 'xml', svg: 'xml',
+        js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
+        ts: 'typescript', tsx: 'typescript', json: 'json', css: 'css',
+        py: 'python', rs: 'rust', sh: 'bash', bash: 'bash',
+        yml: 'yaml', yaml: 'yaml', sql: 'sql', java: 'java', c: 'c', cpp: 'cpp',
+      };
+      const lang = langMap[ext];
+      if (window.hljs && window.DOMPurify && lang && text.length <= 80000 && window.hljs.getLanguage(lang)) {
+        try {
+          const rendered = window.hljs.highlight(text, { language: lang, ignoreIllegals: true });
+          sourceCode.innerHTML = window.DOMPurify.sanitize(rendered.value, {
+            ALLOWED_TAGS: ['span'],
+            ALLOWED_ATTR: ['class'],
+            ALLOW_DATA_ATTR: false,
+            ALLOW_ARIA_ATTR: false,
+          });
+          sourceCode.classList.add('hljs');
+          return;
+        } catch {}
+      }
+      sourceCode.textContent = text;
+    }
+
+    function renderFileContent() {
+      if (!currentFile) return;
+      const isMd = MARKDOWN_RE.test(currentFile);
+      const isHtml = HTML_RE.test(currentFile);
+      const isImg = IMAGE_RE.test(currentFile);
+      emptyHint.hidden = true;
+      editExternalBtn.hidden = false;
+
+      if (isImg) {
+        modeGroup.hidden = true;
+        markdownView.hidden = true;
+        clearHtml();
+        sourceWrap.hidden = true;
+        imageView.hidden = false;
+        return;
+      }
+
+      modeGroup.hidden = !(isMd || isHtml);
+      const effectiveMode = (isMd || isHtml) ? viewMode : 'source';
+      previewModeBtn.setAttribute('aria-pressed', String(effectiveMode === 'preview'));
+      sourceModeBtn.setAttribute('aria-pressed', String(effectiveMode === 'source'));
+
+      clearImage();
+      if (isMd && effectiveMode === 'preview') {
+        clearHtml();
+        sourceWrap.hidden = true;
+        markdownView.hidden = false;
+        const pid = project?.id;
+        const activeRoot = rootId;
+        const seq = sequence;
+        const currentEpoch = epoch;
+        const svgLoader = pid
+          ? async relPath => {
+              const data = await invoke('agent_project_browse', { projectId: pid, rootId: activeRoot, path: relPath, action: 'image' });
+              if (!isLive(seq) || currentEpoch !== (agent.identityEpoch || 0)) throw new Error('视图已切换');
+              return data;
+            }
+          : null;
+        if (window.keeperMarkdown) {
+          window.keeperMarkdown.render(markdownView, currentContent || '', true, svgLoader);
+        } else {
+          markdownView.textContent = currentContent || '';
+        }
+      } else if (isHtml && effectiveMode === 'preview') {
+        markdownView.hidden = true;
+        sourceWrap.hidden = true;
+        htmlWrap.hidden = false;
+        htmlWrap.replaceChildren();
+        // Sandbox without allow-same-origin keeps HTML previews isolated from Keeper APIs/DOM.
+        const frame = document.createElement('iframe');
+        frame.className = 'file-panel-html-frame';
+        frame.title = currentFile + ' · HTML 预览';
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.srcdoc = currentContent || '';
+        htmlWrap.append(frame);
+      } else {
+        markdownView.hidden = true;
+        clearHtml();
+        sourceWrap.hidden = false;
+        highlightSource(currentContent || '', currentFile);
+      }
+    }
+
+    markdownView.addEventListener('click', event => {
+      const link = event.target.closest?.('a[href]');
+      if (!link || !project) return;
+      const rawHref = link.getAttribute('href') || '';
+      const resolved = resolveRelativePath(currentFile, rawHref);
+      if (resolved) {
+        event.preventDefault();
+        loadFile(resolved);
+      }
+    });
+
+    async function updateRoots(seq) {
+      if (!project) return false;
+      const selected = project;
+      try {
+        const roots = await invoke('agent_project_roots', { projectId: selected.id });
+        if (!isLive(seq) || project !== selected) return false;
+        availableRoots = Array.isArray(roots) ? roots : [];
+        rootSelect.replaceChildren();
+        for (const r of availableRoots) {
+          const opt = node('option', '', r.name);
+          opt.value = r.id;
+          opt.title = r.directory;
+          rootSelect.append(opt);
+        }
+        if (!availableRoots.some(r => r.id === rootId)) rootId = 'main';
+        rootSelect.value = rootId;
+        rootSelect.hidden = availableRoots.length < 2;
+        return true;
+      } catch {
+        availableRoots = [];
+        rootSelect.hidden = true;
+        return isLive(seq);
+      }
+    }
+
+    async function loadDirectory(targetDir, preserveFile = false) {
+      if (!project) return;
+      const seq = preserveFile ? sequence : ++sequence;
+      const selected = project;
+      const activeRoot = rootId;
+      currentDir = targetDir || '.';
+      if (!preserveFile) clearViewer();
+      upBtn.disabled = currentDir === '.';
+      listDirLabel.textContent = currentDir === '.' ? '根目录' : currentDir.split('/').pop();
+      listDirLabel.title = currentDir;
+      renderPathBar();
+      listEntries.replaceChildren(node('p', 'file-panel-list-empty', '正在读取目录…'));
+      try {
+        const data = await invoke('agent_project_browse', {
+          projectId: selected.id,
+          rootId: activeRoot,
+          path: currentDir,
+          action: 'list',
+        });
+        if (!isLive(seq) || project !== selected || rootId !== activeRoot) return;
+        listEntries.replaceChildren();
+        const entries = Array.isArray(data?.entries) ? data.entries : [];
+        if (!entries.length) {
+          listEntries.append(node('p', 'file-panel-list-empty', '此目录为空'));
+          return;
+        }
+        for (const entry of entries) {
+          const childPath = currentDir === '.' ? entry.name : `${currentDir}/${entry.name}`;
+          const btn = node('button', 'file-panel-entry' + (entry.type === 'directory' ? ' is-dir' : ''));
+          btn.type = 'button';
+          btn.dataset.path = childPath;
+          btn.classList.toggle('active', currentFile === childPath);
+          const iconPath = entry.type === 'directory'
+            ? 'M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7h18'
+            : 'M14 2H5a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8l-6-6v6h6';
+          btn.append(
+            svgIcon(iconPath),
+            node('span', 'file-panel-entry-name', entry.name),
+            node('small', 'file-panel-entry-meta', entry.type === 'directory' ? '目录' : formatFileSize(entry.size))
+          );
+          btn.title = childPath;
+          btn.onclick = () => {
+            if (entry.type === 'directory') loadDirectory(childPath);
+            else loadFile(childPath);
+          };
+          listEntries.append(btn);
+        }
+        if (data?.truncated) {
+          listEntries.append(node('p', 'file-panel-list-empty', `仅显示前 ${entries.length} 项`));
+        }
+      } catch (error) {
+        if (isLive(seq)) {
+          listEntries.replaceChildren(node('p', 'file-panel-list-empty', String(error)));
+        }
+      }
+    }
+
+    async function loadFile(targetPath) {
+      if (!project) return;
+      const normalized = normalizeRelativePath(targetPath);
+      if (!normalized) {
+        setStatus('无效的文件路径');
+        return;
+      }
+      const seq = ++sequence;
+      const selected = project;
+      const activeRoot = rootId;
+      clearViewer();
+      setStatus('正在加载 ' + normalized + '…');
+      const parentDir = normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/')) : '.';
+      currentDir = parentDir;
+      currentFile = normalized;
+      viewMode = (MARKDOWN_RE.test(normalized) || HTML_RE.test(normalized)) ? 'preview' : 'source';
+      renderPathBar();
+      listEntries.querySelectorAll('.file-panel-entry').forEach(btn => btn.classList.toggle('active', btn.dataset.path === normalized));
+
+      try {
+        if (IMAGE_RE.test(normalized)) {
+          const data = await invoke('agent_project_browse', {
+            projectId: selected.id,
+            rootId: activeRoot,
+            path: normalized,
+            action: 'image',
+          });
+          if (!isLive(seq) || project !== selected || rootId !== activeRoot) return;
+          const raw = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
+          imageUrl = URL.createObjectURL(new Blob([raw], { type: data.mimeType }));
+          imageEl.alt = normalized;
+          imageEl.onload = () => {
+            if (isLive(seq)) setStatus(`${imageEl.naturalWidth} × ${imageEl.naturalHeight} · ${formatFileSize(data.size)}`);
+          };
+          imageEl.onerror = () => {
+            if (isLive(seq)) setStatus('图片无法显示，文件可能损坏或格式不受支持。');
+          };
+          imageEl.src = imageUrl;
+          renderFileContent();
+          setStatus('');
+          return;
+        }
+
+        const data = await invoke('agent_project_browse', {
+          projectId: selected.id,
+          rootId: activeRoot,
+          path: normalized,
+          action: 'edit',
+        });
+        if (!isLive(seq) || project !== selected || rootId !== activeRoot) return;
+        currentContent = typeof data?.content === 'string' ? data.content : '';
+        setStatus('');
+        renderFileContent();
+      } catch (error) {
+        if (isLive(seq)) {
+          clearViewer();
+          setStatus('无法打开文件：' + String(error));
+        }
+      }
+    }
+
+    function hide() {
+      sequence++;
+      clearViewer();
+      setStatus('');
+      panel.classList.add('hidden');
+      main.classList.remove('file-chat-split');
+      workspace.classList.remove('has-file-panel');
+      project = null;
+      syncHeaderButtons();
+    }
+
+    function reset() {
+      hide();
+      rootId = 'main';
+      availableRoots = [];
+      currentDir = '.';
+      listEntries.replaceChildren();
+    }
+
+    async function open(targetProject, options = {}) {
+      if (!targetProject) return;
+      agent.earth?.hide();
+      agent.projectBrowser?.hide();
+      agent.profiles?.hide();
+      showConversation?.(true);
+      const seq = ++sequence;
+      epoch = agent.identityEpoch || 0;
+      const projectChanged = project?.id !== targetProject.id;
+      project = targetProject;
+      rootId = options.rootId || (projectChanged ? 'main' : rootId);
+      showList = options.showList !== undefined ? !!options.showList : !options.path;
+      syncListVisibility();
+
+      main.classList.remove('hidden');
+      main.classList.add('file-chat-split');
+      workspace.classList.add('has-file-panel');
+      if (chatColumn) chatColumn.hidden = false;
+      panel.classList.remove('hidden');
+      panel.setAttribute('aria-label', `${targetProject.name} · 文件浏览`);
+      syncHeaderButtons();
+
+      if (!await updateRoots(seq)) return;
+      if (options.path) {
+        const normalized = normalizeRelativePath(options.path);
+        const parentDir = normalized && normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/')) : '.';
+        await loadFile(options.path);
+        if (epoch === (agent.identityEpoch || 0) && isOpen() && project === targetProject && currentFile === normalized) {
+          await loadDirectory(parentDir, true);
+        }
+      } else {
+        await loadDirectory(projectChanged ? '.' : currentDir, !projectChanged && !!currentFile);
+      }
+    }
+
+    async function openFile(targetProject, filePath, targetRootId = 'main') {
+      return open(targetProject, { path: filePath, rootId: targetRootId || 'main', showList: false });
+    }
+
+    async function toggle(targetProject) {
+      if (isOpen() && project?.id === targetProject?.id) {
+        hide();
+        return;
+      }
+      await open(targetProject, { showList: true });
+    }
+
+    async function followProject(targetProject) {
+      if (!isOpen() || !targetProject || project?.id === targetProject.id) return;
+      await open(targetProject, { rootId: 'main', showList: true });
+    }
+
+    toggleTreeBtn.onclick = () => {
+      showList = !showList;
+      syncListVisibility();
+    };
+    previewModeBtn.onclick = () => {
+      viewMode = 'preview';
+      renderFileContent();
+    };
+    sourceModeBtn.onclick = () => {
+      viewMode = 'source';
+      renderFileContent();
+    };
+    upBtn.onclick = () => {
+      const parent = currentDir.includes('/') ? currentDir.slice(0, currentDir.lastIndexOf('/')) : '.';
+      loadDirectory(parent);
+    };
+    refreshBtn.onclick = async () => {
+      if (!project) return;
+      const fileToReload = currentFile;
+      const dirToReload = currentDir;
+      if (fileToReload) {
+        await loadFile(fileToReload);
+        await loadDirectory(dirToReload, true);
+      } else {
+        await loadDirectory(dirToReload);
+      }
+    };
+    editExternalBtn.onclick = () => {
+      if (!project || !currentFile) return;
+      const targetProject = project;
+      const targetFile = currentFile;
+      const targetRootId = rootId;
+      hide();
+      agent.projectBrowser?.openFile?.(targetProject, targetFile, targetRootId);
+    };
+    closeBtn.onclick = () => hide();
+    rootSelect.onchange = () => {
+      rootId = rootSelect.value || 'main';
+      loadDirectory('.');
+    };
+
+    const modeGroupContainer = main.querySelector('.agent-header-modes .earth-mode-options') || main.querySelector('.agent-header-tools .earth-mode-options');
+    if (modeGroupContainer) {
+      headerButton = node('button', 'earth-mode-option file-panel-toggle');
+      headerButton.type = 'button';
+      headerButton.title = '文件浏览';
+      headerButton.setAttribute('aria-label', '文件浏览');
+      headerButton.setAttribute('aria-pressed', 'false');
+      headerButton.append(svgIcon('M3 4h18v16H3ZM11 4v16M14 9h4M14 13h4M14 17h2'));
+      headerButton.onclick = () => {
+        const target = agent.projects?.find(p => p.id === (agent.detail?.session?.projectId || agent.project));
+        if (target) toggle(target).catch(error => setStatus(String(error)));
+      };
+      modeGroupContainer.append(headerButton);
+    }
+
+    syncListVisibility();
+    syncHeaderButtons();
+
+    return {
+      open,
+      openFile,
+      toggle,
+      followProject,
+      hide,
+      reset,
+      isOpen,
+      projectId: () => project?.id || null,
+      syncHeaderButtons,
+    };
+  };
+})();
