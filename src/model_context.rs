@@ -253,7 +253,7 @@ pub(super) async fn prepare(
     messages: &mut Vec<Value>,
     tools: &[Value],
     cancel: &mut tokio::sync::oneshot::Receiver<()>,
-    deadline: tokio::time::Instant,
+    deadline: Option<tokio::time::Instant>,
     sink: &dyn crate::EventSink,
 ) -> Result<(), String> {
     let hard_input_budget=limit-output_budget-RESERVE;
@@ -364,7 +364,7 @@ pub(super) async fn prepare(
     let mut recent_to_keep=RECENT;
     let mut deferred_small_prefix=false;
     while cost(messages,tools,supports_images) > budget {
-        if tokio::time::Instant::now() >= deadline {
+        if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
             return Err("上下文压缩达到任务时限，原始历史已保留。".into());
         }
         if messages.len() <= 2 {
@@ -484,7 +484,11 @@ pub(super) async fn prepare(
                 }
                 Err("摘要未完整结束".into())
             };
-            let result = tokio::select! {biased;_=&mut *cancel=>{update(core,session,response,json!({"status":"stopped"}),sink)?;return Err("上下文压缩已停止，原始消息已保留。".into());},r=tokio::time::timeout(std::time::Duration::from_secs(45).min(deadline.saturating_duration_since(tokio::time::Instant::now())),result)=>r.unwrap_or(Err("摘要超时".into()))};
+            let summary_timeout = match deadline {
+                Some(at) => std::time::Duration::from_secs(45).min(at.saturating_duration_since(tokio::time::Instant::now())),
+                None => std::time::Duration::from_secs(45),
+            };
+            let result = tokio::select! {biased;_=&mut *cancel=>{update(core,session,response,json!({"status":"stopped"}),sink)?;return Err("上下文压缩已停止，原始消息已保留。".into());},r=tokio::time::timeout(summary_timeout,result)=>r.unwrap_or(Err("摘要超时".into()))};
             match result {
                 Ok(s) if s.chars().count() <= 4000 => {
                     let store = core.store.lock().map_err(|e| e.to_string())?;

@@ -329,7 +329,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         messages[0]["content"]=json!(format!("{}{}",messages[0]["content"].as_str().unwrap_or("").replace(&old,&new),crate::agent_capabilities::PROMPT));
     }
     tools.push(crate::agent_capabilities::definition());
-    let mut deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(active_seconds);
+    let mut deadline=if active_seconds>0{Some(tokio::time::Instant::now()+std::time::Duration::from_secs(active_seconds))}else{None};
     let mut evidence_base_prompt=messages[0]["content"].as_str().unwrap_or("").to_string();
     // Keep the saved canonical snapshot intact; compaction is local to this generation.
     let root=project_root;
@@ -387,7 +387,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
     let mut visible=String::new();let mut total_calls=0;let mut loop_guard=loop_guard::LoopGuard::default();let mut refusals=loop_guard::RefusalGuard::default();let mut read_stall=loop_guard::ReadStallGuard::default();
     for round in 1..=max_rounds {
         if crate::agent_actions::is_shutting_down(){return Err("Keeper 正在关闭，任务不会自动重放。".into());}
-        if tokio::time::Instant::now()>=deadline{return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit",format!("Agent 已达到 {} 秒运行时限，执行记录已保存。",active_seconds)));}
+        if deadline.is_some_and(|at|tokio::time::Instant::now()>=at){return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit",format!("Agent 已达到 {} 秒运行时限，执行记录已保存。",active_seconds)));}
         crate::agent_runtime::phase(core,session,response_id,"model",round,sink.as_ref())?;
         let evidence={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_evidence::persist(&store.conn,session,response_id)?};
         messages[0]["content"]=json!(format!("{}{}{}",evidence_base_prompt,crate::agent_task_focus::PROMPT,crate::agent_evidence::prompt(&evidence)));
@@ -511,7 +511,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
             if let Some(last)=presentation["segments"].as_array_mut().unwrap().last_mut(){last["kind"]=json!("final");}
             publish_presentation(&mut progress,&mut presentation,&visible)?;return Ok(ReplyFinish::Complete);
         }
-        total_calls+=turn.calls.len();if total_calls>max_tool_calls{return Err(crate::agent_runtime::termination_error(core,response_id,"tool_limit",format!("Agent 已达到 {} 次工具调用上限，执行记录已保存。",max_tool_calls)));}
+        total_calls+=turn.calls.len();if max_tool_calls>0 && total_calls>max_tool_calls{return Err(crate::agent_runtime::termination_error(core,response_id,"tool_limit",format!("Agent 已达到 {} 次工具调用上限，执行记录已保存。",max_tool_calls)));}
         let calls=turn.calls.iter().map(|c|json!({"id":c.id,"type":"function","function":{"name":c.name,"arguments":c.arguments}})).collect::<Vec<_>>();
         messages.push(json!({"role":"assistant","content":if turn.content.is_empty(){Value::Null}else{json!(turn.content)},"tool_calls":calls}));
         crate::agent_runtime::phase(core,session,response_id,"tool",round,sink.as_ref())?;
@@ -566,15 +566,15 @@ fn publish_presentation(progress:&mut (impl FnMut(&str,&Value)->Result<(),String
     presentation["sequence"]=json!(presentation["sequence"].as_u64().unwrap_or(0)+1);
     progress(content,presentation)
 }
-async fn stream_turn(core:&crate::AppState,session:&str,response_id:&str,url:&str,key:&str,body:Value,provider:&str,cancel:&mut tokio::sync::oneshot::Receiver<()>,deadline:tokio::time::Instant,sink:&dyn crate::EventSink,mut progress:impl FnMut(&str)->Result<(),String>)->Result<Option<Turn>,String>{
+async fn stream_turn(core:&crate::AppState,session:&str,response_id:&str,url:&str,key:&str,body:Value,provider:&str,cancel:&mut tokio::sync::oneshot::Receiver<()>,deadline:Option<tokio::time::Instant>,sink:&dyn crate::EventSink,mut progress:impl FnMut(&str)->Result<(),String>)->Result<Option<Turn>,String>{
     let request=request_builder(url,key,provider)?.json(&body);
-    let response=tokio::select!{biased;_=&mut *cancel=>return Ok(None),_ = tokio::time::sleep_until(deadline)=>return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit","Agent 运行超时".into())),response=request.send()=>response.map_err(|_|"LLM Server 连接失败或等待超时；消息已保存在本机，请稍后重试。")?};
+    let response=tokio::select!{biased;_=&mut *cancel=>return Ok(None),_ = crate::agent_runtime::wait_deadline(deadline)=>return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit","Agent 运行超时".into())),response=request.send()=>response.map_err(|_|"LLM Server 连接失败或等待超时；消息已保存在本机，请稍后重试。")?};
     if !response.status().is_success(){return Err(status_error(response.status()));}
     use futures_util::StreamExt;
     let mut stream=response.bytes_stream();let mut pending=Vec::new();let mut event=String::new();let mut content=String::new();let mut last_flush=std::time::Instant::now();let mut done=false;let mut reported_model=String::new();
     let mut calls=std::collections::BTreeMap::<u64,crate::agent_runtime::ToolCall>::new();let mut finish_reason=None;let mut reasoning_seen=false;
     loop{
-        let chunk=tokio::select!{biased;_=&mut *cancel=>{progress(&content)?;return Ok(None)},_ = tokio::time::sleep_until(deadline)=>{progress(&content)?;return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit","Agent 运行超时，已保存生成内容".into()));},chunk=stream.next()=>chunk};
+        let chunk=tokio::select!{biased;_=&mut *cancel=>{progress(&content)?;return Ok(None)},_ = crate::agent_runtime::wait_deadline(deadline)=>{progress(&content)?;return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit","Agent 运行超时，已保存生成内容".into()));},chunk=stream.next()=>chunk};
         let Some(chunk)=chunk else{break};
         let chunk=match chunk{Ok(chunk)=>chunk,Err(error)=>{progress(&content)?;return Err(if error.is_timeout(){"模型流读取空闲超时：连续 1800 秒未收到数据，已生成内容已保存，本轮未完成的工具调用未执行。"}else{"模型流连接中断，已生成内容已保存。"}.into());}};
         pending.extend_from_slice(&chunk);

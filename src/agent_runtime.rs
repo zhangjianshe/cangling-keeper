@@ -10,8 +10,14 @@ use std::{
     },
 };
 pub(crate) const MAX_ROUNDS: usize = 128;
-pub(crate) const MAX_TOOL_CALLS: usize = 128;
-pub(crate) const ACTIVE_SECONDS: u64 = 1800;
+pub(crate) const MAX_TOOL_CALLS: usize = 0;
+pub(crate) const ACTIVE_SECONDS: u64 = 0;
+pub(crate) async fn wait_deadline(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
 pub(crate) fn budget() -> Value {
     json!({"maxRounds":MAX_ROUNDS,"maxToolCalls":MAX_TOOL_CALLS,"activeSeconds":ACTIVE_SECONDS})
 }
@@ -19,14 +25,22 @@ pub(crate) fn session_budget(store:&Store,session:&str)->Result<Value,String>{
     let rounds=store.get_setting(&format!("agent_max_rounds:{session}"))?.and_then(|v|v.parse::<usize>().ok()).filter(|v|(1..=MAX_ROUNDS).contains(v)).unwrap_or(MAX_ROUNDS);
     let mut value=budget();value["maxRounds"]=json!(rounds);
     for (field,key,min,max) in [("maxToolCalls","agent_max_tool_calls",8,128),("activeSeconds","agent_active_seconds",60,1800)] {
-        if let Some(n)=store.get_setting(&format!("{key}:{session}"))?.and_then(|v|v.parse::<u64>().ok()).filter(|n|(*n>=min)&&(*n<=max)){value[field]=json!(n);}
+        if let Some(n)=store.get_setting(&format!("{key}:{session}"))?.and_then(|v|v.parse::<u64>().ok()).filter(|n|*n==0 || ((*n>=min)&&(*n<=max))){value[field]=json!(n);}
     }
     Ok(value)
 }
 pub(crate) fn validated_budget(current:&Value,args:&Value)->Result<Value,String>{
     let mut value=current.clone();
-    for (field,min,max) in [("maxRounds",1,MAX_ROUNDS as u64),("maxToolCalls",8,128),("activeSeconds",60,1800)] {
-        if let Some(raw)=args.get(field){let n=raw.as_u64().filter(|n|*n>=min && *n<=max).ok_or_else(||format!("{field} 必须为 {min}–{max} 的整数"))?;value[field]=json!(n);}
+    if let Some(raw)=args.get("maxRounds"){
+        let n=raw.as_u64().filter(|n|*n>=1 && *n<=MAX_ROUNDS as u64).ok_or_else(||format!("maxRounds 必须为 1–{MAX_ROUNDS} 的整数"))?;
+        value["maxRounds"]=json!(n);
+    }
+    for (field,min,max) in [("maxToolCalls",8,128),("activeSeconds",60,1800)] {
+        if let Some(raw)=args.get(field){
+            if raw.is_null(){value[field]=json!(0);continue;}
+            let n=raw.as_u64().filter(|n|*n==0 || (*n>=min && *n<=max)).ok_or_else(||format!("{field} 必须为 0（不限制）或 {min}–{max} 的整数"))?;
+            value[field]=json!(n);
+        }
     }
     Ok(value)
 }
@@ -38,10 +52,10 @@ pub(crate) fn validated_budget(current:&Value,args:&Value)->Result<Value,String>
   let snapshot=tasks(&store,"session").unwrap();
   assert_eq!(snapshot[0]["createdAt"],1000);assert_eq!(snapshot[0]["updatedAt"],126000);assert_eq!(snapshot[0]["status"],"complete");
  }
- #[test] fn partial_update_preserves_other_limits(){let v=validated_budget(&budget(),&json!({"activeSeconds":900})).unwrap();assert_eq!(v["maxRounds"],128);assert_eq!(v["maxToolCalls"],128);assert_eq!(v["activeSeconds"],900);}
- #[test] fn default_budget_is_128_rounds_128_tools_1800_seconds(){assert_eq!(budget(),json!({"maxRounds":128,"maxToolCalls":128,"activeSeconds":1800}));}
- #[test] fn accepts_128_rounds(){let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};store.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").unwrap();store.set_setting("agent_max_rounds:test","128").unwrap();assert_eq!(session_budget(&store,"test").unwrap()["maxRounds"],128);assert_eq!(validated_budget(&budget(),&json!({"maxRounds":128})).unwrap()["maxRounds"],128);}
- #[test] fn rejects_invalid_or_unbounded_limits(){for args in [json!({"maxRounds":129}),json!({"maxToolCalls":129}),json!({"activeSeconds":1801}),json!({"activeSeconds":0}),json!({"maxToolCalls":8.5}),json!({"maxRounds":null})]{assert!(validated_budget(&budget(),&args).is_err());}}
+ #[test] fn partial_update_preserves_other_limits(){let v=validated_budget(&budget(),&json!({"activeSeconds":900})).unwrap();assert_eq!(v["maxRounds"],128);assert_eq!(v["maxToolCalls"],0);assert_eq!(v["activeSeconds"],900);}
+ #[test] fn default_budget_has_unlimited_tools_and_time(){assert_eq!(budget(),json!({"maxRounds":128,"maxToolCalls":0,"activeSeconds":0}));}
+ #[test] fn accepts_128_rounds_and_unlimited_zero(){let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};store.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").unwrap();store.set_setting("agent_max_rounds:test","128").unwrap();store.set_setting("agent_max_tool_calls:test","0").unwrap();store.set_setting("agent_active_seconds:test","0").unwrap();assert_eq!(session_budget(&store,"test").unwrap(),json!({"maxRounds":128,"maxToolCalls":0,"activeSeconds":0}));assert_eq!(validated_budget(&json!({"maxRounds":32,"maxToolCalls":64,"activeSeconds":600}),&json!({"maxToolCalls":0,"activeSeconds":0})).unwrap(),json!({"maxRounds":32,"maxToolCalls":0,"activeSeconds":0}));}
+ #[test] fn rejects_invalid_or_out_of_range_limits(){for args in [json!({"maxRounds":0}),json!({"maxRounds":129}),json!({"maxToolCalls":7}),json!({"maxToolCalls":129}),json!({"activeSeconds":59}),json!({"activeSeconds":1801}),json!({"maxToolCalls":8.5}),json!({"maxRounds":null})]{assert!(validated_budget(&budget(),&args).is_err(),"expected err for {args}");}}
 }
 fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -228,14 +242,14 @@ pub(crate) async fn execute(
     call: &ToolCall,
     step: usize,
     cancel: &mut tokio::sync::oneshot::Receiver<()>,
-    deadline: &mut tokio::time::Instant,
+    deadline: &mut Option<tokio::time::Instant>,
     sink: Arc<dyn EventSink>,
 ) -> Result<Option<Value>, String> {
     match cancel.try_recv() {
         Ok(()) | Err(tokio::sync::oneshot::error::TryRecvError::Closed) => return Ok(None),
         Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
     }
-    if tokio::time::Instant::now() >= *deadline {
+    if deadline.is_some_and(|at| tokio::time::Instant::now() >= at) {
         return Err(termination_error(&core,response,"time_limit","Agent 运行时限已到，未开始新的工具调用。".into()));
     }
     let run = uuid::Uuid::new_v4().to_string();
@@ -324,7 +338,7 @@ pub(crate) async fn execute(
     if matches!(call.name.as_str(),"earth_search_datasets"|"earth_load_dataset") {
         let catalog=tokio::select!{biased;
             _=&mut *cancel=>{persist_run(&core,session,response,&run,"stopped","已停止数据集查询",sink.as_ref())?;return Ok(None)},
-            _=tokio::time::sleep_until(*deadline)=>{persist_run(&core,session,response,&run,"failed","数据集查询超过任务时限",sink.as_ref())?;return Err("Agent已达到执行时限".into())},
+            _=wait_deadline(*deadline)=>{persist_run(&core,session,response,&run,"failed","数据集查询超过任务时限",sink.as_ref())?;return Err("Agent已达到执行时限".into())},
             value=crate::agent_earth_catalog::fetch(parsed.as_ref().unwrap())=>value
         };
         let result=catalog.and_then(|catalog|{
@@ -403,7 +417,7 @@ pub(crate) async fn execute(
         });
         let plan = tokio::select! {biased;
             _=&mut *cancel=>{flag.store(true,Ordering::Relaxed);let _=tokio::time::timeout(std::time::Duration::from_secs(2),&mut worker).await;persist_run(&core,session,response,&run,"stopped","操作已停止，未请求执行",sink.as_ref())?;return Ok(None)},
-            _=tokio::time::sleep_until(*deadline)=>{
+            _=wait_deadline(*deadline)=>{
                 flag.store(true,Ordering::Relaxed);
                 let _=tokio::time::timeout(std::time::Duration::from_secs(2),&mut worker).await;
                 persist_run(&core,session,response,&run,"failed","操作预览超过任务时限，未请求批准或执行。",sink.as_ref())?;
@@ -488,7 +502,7 @@ pub(crate) async fn execute(
             if state == "pending_approval" {
                 continue;
             }
-            if !automatic {*deadline += waiting.elapsed();}
+            if !automatic {if let Some(at)=deadline.as_mut(){*at += waiting.elapsed();}}
             if state == "rejected" {
                 let mut result = json!({"error":"用户拒绝此操作，未执行；不要再次请求同一操作。","rejected":true});
                 crate::agent_tool_result::annotate(&call.name,&mut result,"rejected");
@@ -577,7 +591,7 @@ pub(crate) async fn execute(
             Ok(Ok(result))=>{let _=finish_result(&core,session,response,&run,call,result,true,sink.as_ref())?;},
             _=>{let output={let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.query_row("SELECT output FROM agent_runs WHERE id=?1",[&run],|r|r.get::<_,String>(0)).unwrap_or_default()};persist_run(&core,session,response,&run,"stopped",&format!("{output}\n已请求停止，执行结果待核实；不会自动重放。"),sink.as_ref())?;}
         }return Ok(None)
-    },_ = tokio::time::sleep_until(*deadline)=>{
+    },_ = wait_deadline(*deadline)=>{
         flag.store(true,Ordering::Relaxed);
         match tokio::time::timeout(std::time::Duration::from_secs(2),&mut worker).await{
             Ok(Ok(Ok(mut result)))=>{if result["applied"]!=true{result["stopped"]=json!(false);result["timedOut"]=json!(true);}let _=finish_result(&core,session,response,&run,call,Ok(result),false,sink.as_ref())?;},
@@ -596,7 +610,7 @@ pub(crate) async fn execute(
         sink.as_ref(),
     )
 }
-async fn execute_mcp(core:&AppState,session:&str,response:&str,run:&str,call:&ToolCall,parsed:Result<Value,serde_json::Error>,step:usize,cancel:&mut tokio::sync::oneshot::Receiver<()>,deadline:&mut tokio::time::Instant,sink:&dyn EventSink)->Result<Option<Value>,String>{
+async fn execute_mcp(core:&AppState,session:&str,response:&str,run:&str,call:&ToolCall,parsed:Result<Value,serde_json::Error>,step:usize,cancel:&mut tokio::sync::oneshot::Receiver<()>,deadline:&mut Option<tokio::time::Instant>,sink:&dyn EventSink)->Result<Option<Value>,String>{
     let args=match parsed {Ok(v) if v.is_object() && v.to_string().len()<=16384=>v,_=>return finish_result(core,session,response,run,call,Err("MCP 参数必须是有效对象且不超过 16 KiB".into()),false,sink)};
     let resolved={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_mcp::resolve_for(&store,session,&call.name).map(|(server,tool)|{let mode=store.conn.query_row("SELECT security_mode FROM agent_tasks WHERE response_id=?1",[response],|r|r.get::<_,String>(0)).unwrap_or_else(|_|"ask".into());(server,tool,mode)})};
     let (server,tool,mode)=match resolved {Ok(v)=>v,Err(e)=>return finish_result(core,session,response,run,call,Err(e),false,sink)};
@@ -616,14 +630,14 @@ async fn execute_mcp(core:&AppState,session:&str,response:&str,run:&str,call:&To
     loop {
         tokio::select!{biased;_=&mut *cancel=>{persist_run(core,session,response,run,"stopped","已停止，MCP 工具未执行",sink)?;return Ok(None)},_ = tokio::time::sleep(std::time::Duration::from_millis(100))=>{}}
         let state={let store=core.store.lock().map_err(|e|e.to_string())?;let state=store.conn.query_row("SELECT status FROM agent_runs WHERE id=?1",[run],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())?;if state=="approved" {let changed=store.conn.execute("UPDATE agent_runs SET status='running' WHERE id=?1 AND status='approved' AND EXISTS(SELECT 1 FROM agent_model_pending WHERE session_id=?2 AND message_id=?3 AND stop_requested=0)",params![run,session,response]).map_err(|e|e.to_string())?;if changed==1{"running".to_owned()}else{"stopped".to_owned()}}else{state}};
-        if state=="pending_approval" {continue;}if !automatic {*deadline+=waiting.elapsed();}
+        if state=="pending_approval" {continue;}if !automatic {if let Some(at)=deadline.as_mut(){*at+=waiting.elapsed();}}
         if state=="rejected"{let mut result=json!({"error":"用户拒绝此操作，未执行；不要再次请求同一操作。","rejected":true});crate::agent_tool_result::annotate(&call.name,&mut result,"rejected");persist_run(core,session,response,run,"rejected",&result.to_string(),sink)?;phase(core,session,response,"tool",step,sink)?;return Ok(Some(json!({"role":"tool","tool_call_id":call.id,"content":crate::agent_tool_result::for_model(&call.name,&result).to_string()})));}
         if state!="running"{persist_run(core,session,response,run,"stopped","操作已停止，未执行",sink)?;return Ok(None)}break;
     }
     let unchanged={let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_mcp::resolve_for(&store,session,&call.name).is_ok_and(|current|current.0==server && current.1==tool)};
     if !unchanged{return finish_result(core,session,response,run,call,Err("MCP 服务配置已变更，未执行。".into()),false,sink);}
     phase(core,session,response,"tool",step,sink)?;persist_run(core,session,response,run,"running","已确认，正在调用 MCP 工具…",sink)?;
-    let result=tokio::select!{biased;_=&mut *cancel=>{persist_run(core,session,response,run,"stopped","已请求停止 MCP 工具；外部操作的结果需要核实。",sink)?;return Ok(None)},_ = tokio::time::sleep_until(*deadline)=>{persist_run(core,session,response,run,"failed","MCP 工具超过任务时限；外部操作的结果需要核实。",sink)?;return Err("Agent 已达到执行时限".into())},result=crate::agent_mcp::call(core,session,&server,&tool,&args)=>result};
+    let result=tokio::select!{biased;_=&mut *cancel=>{persist_run(core,session,response,run,"stopped","已请求停止 MCP 工具；外部操作的结果需要核实。",sink)?;return Ok(None)},_ = wait_deadline(*deadline)=>{persist_run(core,session,response,run,"failed","MCP 工具超过任务时限；外部操作的结果需要核实。",sink)?;return Err("Agent 已达到执行时限".into())},result=crate::agent_mcp::call(core,session,&server,&tool,&args)=>result};
     let mut result=result.and_then(|mut value|{
         let images=value.as_object_mut().and_then(|o|o.remove("keeperImageData")).and_then(|v|v.as_array().cloned()).unwrap_or_default();
         if !images.is_empty(){
@@ -752,7 +766,7 @@ mod execution_deadline_tests {
         let core=Arc::new(crate::create_app_state(path.clone()).unwrap());
         let root=Arc::new(cap_std::fs::Dir::open_ambient_dir(&path,cap_std::ambient_authority()).unwrap());
         let (_sender,mut cancel)=tokio::sync::oneshot::channel();
-        let mut deadline=tokio::time::Instant::now();
+        let mut deadline=Some(tokio::time::Instant::now());
         for name in ["write_file","run_command","list_directory","update_plan","mcp_external"] {
             let call=ToolCall{id:"expired".into(),name:name.into(),arguments:"{}".into()};
             let error=execute(core.clone(),"unused-session","unused-response",root.clone(),&call,1,&mut cancel,&mut deadline,Arc::new(crate::LegacyEventSink)).await.unwrap_err();
