@@ -203,11 +203,12 @@
     };
 
     const main = document.querySelector('#agent-main');
+    const detached = !!agent.detachedFileWindow;
     if (!main || agent.detachedEarth) return null;
 
     let workspace = main.querySelector('.agent-content-workspace');
     let chatColumn = workspace?.querySelector('.agent-chat-column');
-    if (!workspace) {
+    if (!detached && !workspace) {
       workspace = node('div', 'agent-content-workspace');
       chatColumn = node('div', 'agent-chat-column');
       for (const child of [...main.children]) {
@@ -246,6 +247,7 @@
     const editExternalBtn = iconButton('在项目数据中打开', 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z');
     editExternalBtn.hidden = true;
     const closeBtn = iconButton('关闭文件窗口', 'M18 6 6 18M6 6l12 12', 'file-panel-close');
+    if (detached) closeBtn.hidden = true;
 
     bar.append(toggleTreeBtn, rootSelect, pathNav, modeGroup, refreshBtn, editExternalBtn, closeBtn);
 
@@ -301,7 +303,8 @@
     viewer.append(emptyHint, markdownView, htmlWrap, imageView, sourceWrap);
     body.append(listPane, viewer);
     panel.append(bar, statusLine, body);
-    workspace.append(panel);
+    if (workspace) workspace.append(panel);
+    else main.after(panel);
 
     let project = null;
     let rootId = 'main';
@@ -313,12 +316,22 @@
     let listScope = 'session';
     let sessionFiles = [];
     let showList = true;
+    let fullMode = false;
     let sequence = 0;
     let epoch = 0;
     let imageUrl = null;
     let headerButton = null;
+    let earthButton = null;
+    let fullButton = null;
+    let popoutButton = null;
 
     const isOpen = () => !panel.classList.contains('hidden');
+    const isFull = () => isOpen() && fullMode;
+    const isEarthOpen = () => {
+      const earthEl = main.querySelector('.keeper-earth');
+      return !!earthEl && !earthEl.classList.contains('hidden');
+    };
+    const isEarthFull = () => isEarthOpen() && !agent.earth?.isSplit?.();
     const isLive = seq => seq === sequence && epoch === (agent.identityEpoch || 0) && isOpen();
 
     function setStatus(message = '') {
@@ -427,13 +440,42 @@
     }
 
     function syncHeaderButtons() {
-      const open = isOpen();
-      if (headerButton) headerButton.setAttribute('aria-pressed', String(open));
+      const fileOpen = isOpen();
+      const earthOpen = isEarthOpen();
+      const rightKind = earthOpen ? 'earth' : fileOpen ? 'file' : null;
+      const maximized = earthOpen ? isEarthFull() : fileOpen ? fullMode : false;
+
+      if (earthButton) {
+        earthButton.setAttribute('aria-pressed', String(earthOpen));
+        earthButton.title = earthOpen ? (isEarthFull() ? '退出全屏并分屏显示地球' : '关闭三维地球') : '右侧打开三维地球';
+      }
+      if (headerButton) {
+        headerButton.setAttribute('aria-pressed', String(fileOpen));
+        headerButton.title = fileOpen ? (fullMode ? '退出全屏并分屏显示文件' : '关闭文件浏览') : '右侧打开文件浏览';
+      }
+      if (fullButton) {
+        fullButton.disabled = !rightKind;
+        fullButton.setAttribute('aria-pressed', String(maximized));
+        const label = rightKind === 'earth'
+          ? (maximized ? '还原地球分屏' : '最大化三维地球')
+          : rightKind === 'file'
+            ? (maximized ? '还原文件分屏' : '最大化文件浏览')
+            : '最大化右侧窗口（请先打开地球或文件浏览）';
+        fullButton.title = label;
+      }
+      if (popoutButton) {
+        popoutButton.disabled = !rightKind;
+        popoutButton.setAttribute('aria-pressed', 'false');
+        popoutButton.title = rightKind === 'earth'
+          ? '在新窗口打开三维地球'
+          : rightKind === 'file'
+            ? '在新窗口打开文件浏览'
+            : '在新窗口打开右侧内容（请先打开地球或文件浏览）';
+      }
       const chatBtn = main.querySelector('.earth-mode-option[aria-label="仅对话"]');
       if (chatBtn) {
-        const earthActive = !!agent.earth?.isSplit?.() || !main.querySelector('.keeper-earth')?.classList.contains('hidden');
         const projectView = main.classList.contains('project-content-view');
-        chatBtn.setAttribute('aria-pressed', String(!open && !earthActive && !projectView));
+        chatBtn.setAttribute('aria-pressed', String(!fileOpen && !earthOpen && !projectView));
       }
     }
 
@@ -513,7 +555,7 @@
       const isHtml = HTML_RE.test(currentFile);
       const isImg = IMAGE_RE.test(currentFile);
       emptyHint.hidden = true;
-      editExternalBtn.hidden = false;
+      editExternalBtn.hidden = detached;
 
       if (isImg) {
         modeGroup.hidden = true;
@@ -728,13 +770,40 @@
       }
     }
 
+    function setFull(value) {
+      if (detached || !isOpen()) return;
+      fullMode = !!value;
+      if (chatColumn) chatColumn.hidden = fullMode;
+      workspace?.classList.toggle('file-panel-full', fullMode);
+      panel.classList.toggle('file-panel-full', fullMode);
+      syncHeaderButtons();
+    }
+
+    function openInNewWindow() {
+      if (!project) return;
+      const url = new URL('/file-window.html', location.origin);
+      url.searchParams.set('project', project.id);
+      url.searchParams.set('account', agent.ownerKey || 'guest');
+      if (agent.selected) url.searchParams.set('session', agent.selected);
+      url.searchParams.set('scope', listScope);
+      if (rootId && rootId !== 'main') url.searchParams.set('root', rootId);
+      if (currentFile) url.searchParams.set('file', currentFile);
+      else if (currentDir && currentDir !== '.') url.searchParams.set('dir', currentDir);
+      window.open(url.href, '_blank', 'noopener');
+      hide();
+      showConversation?.();
+    }
+
     function hide() {
       sequence++;
+      fullMode = false;
       clearViewer();
       setStatus('');
       panel.classList.add('hidden');
+      panel.classList.remove('file-panel-full');
       main.classList.remove('file-chat-split');
-      workspace.classList.remove('has-file-panel');
+      workspace?.classList.remove('has-file-panel', 'file-panel-full');
+      if (chatColumn && !isEarthFull()) chatColumn.hidden = false;
       project = null;
       syncHeaderButtons();
     }
@@ -762,13 +831,17 @@
       rootId = options.rootId || (projectChanged ? 'main' : rootId);
       listScope = options.scope || 'session';
       showList = options.showList !== undefined ? !!options.showList : !options.path;
+      fullMode = !!options.full && !detached;
       syncScopeTabs();
       syncListVisibility();
 
-      main.classList.remove('hidden');
+      if (detached) main.classList.add('hidden');
+      else main.classList.remove('hidden');
       main.classList.add('file-chat-split');
-      workspace.classList.add('has-file-panel');
-      if (chatColumn) chatColumn.hidden = false;
+      workspace?.classList.add('has-file-panel');
+      workspace?.classList.toggle('file-panel-full', fullMode);
+      panel.classList.toggle('file-panel-full', fullMode);
+      if (chatColumn) chatColumn.hidden = fullMode;
       panel.classList.remove('hidden');
       panel.setAttribute('aria-label', `${targetProject.name} · 文件浏览`);
       syncHeaderButtons();
@@ -788,25 +861,30 @@
         renderPathBar();
         renderSessionFileList();
       } else {
-        await loadDirectory(projectChanged ? '.' : currentDir, !projectChanged && !!currentFile);
+        const targetDir = options.dir || (projectChanged ? '.' : currentDir);
+        await loadDirectory(targetDir, !projectChanged && !options.dir && !!currentFile);
       }
     }
 
     async function openFile(targetProject, filePath, targetRootId = 'main') {
-      return open(targetProject, { path: filePath, rootId: targetRootId || 'main', showList: false, scope: 'session' });
+      return open(targetProject, { path: filePath, rootId: targetRootId || 'main', showList: false, scope: 'session', full: fullMode });
     }
 
     async function toggle(targetProject) {
       if (isOpen() && project?.id === targetProject?.id) {
+        if (fullMode) {
+          setFull(false);
+          return;
+        }
         hide();
         return;
       }
-      await open(targetProject, { showList: true, scope: 'session' });
+      await open(targetProject, { showList: true, scope: 'session', full: false });
     }
 
     async function followProject(targetProject) {
       if (!isOpen() || !targetProject || project?.id === targetProject.id) return;
-      await open(targetProject, { rootId: 'main', showList: true, scope: listScope });
+      await open(targetProject, { rootId: 'main', showList: true, scope: listScope, full: fullMode });
     }
 
     sessionTabBtn.onclick = () => switchListScope('session');
@@ -859,19 +937,67 @@
       loadDirectory('.');
     };
 
-    const modeGroupContainer = main.querySelector('.agent-header-modes .earth-mode-options') || main.querySelector('.agent-header-tools .earth-mode-options');
+    const modeGroupContainer = !detached && (main.querySelector('.agent-header-modes .earth-mode-options') || main.querySelector('.agent-header-tools .earth-mode-options'));
     if (modeGroupContainer) {
+      modeGroupContainer.setAttribute('aria-label', '右侧窗口控制');
+      const currentProject = () => agent.projects?.find(p => p.id === (agent.detail?.session?.projectId || agent.project));
+
+      earthButton = modeGroupContainer.querySelector('.earth-mode-option[aria-label="对话并列"]');
+      fullButton = modeGroupContainer.querySelector('.earth-mode-option[aria-label="全屏地球"]');
+      popoutButton = modeGroupContainer.querySelector('.earth-mode-option[aria-label="新的标签"]');
+
       headerButton = node('button', 'earth-mode-option file-panel-toggle');
       headerButton.type = 'button';
-      headerButton.title = '文件浏览';
+      headerButton.title = '右侧打开文件浏览';
       headerButton.setAttribute('aria-label', '文件浏览');
       headerButton.setAttribute('aria-pressed', 'false');
       headerButton.append(svgIcon('M3 4h18v16H3ZM11 4v16M14 9h4M14 13h4M14 17h2'));
       headerButton.onclick = () => {
-        const target = agent.projects?.find(p => p.id === (agent.detail?.session?.projectId || agent.project));
+        const target = currentProject();
         if (target) toggle(target).catch(error => setStatus(String(error)));
       };
-      modeGroupContainer.append(headerButton);
+
+      if (earthButton) {
+        earthButton.onclick = () => {
+          const target = currentProject();
+          if (!target) return;
+          if (isEarthOpen() && !isEarthFull()) {
+            agent.earth?.setDisplayMode?.('chat').catch(error => setStatus(String(error)));
+          } else {
+            agent.earth?.setDisplayMode?.('split', target).catch(error => setStatus(String(error)));
+          }
+        };
+      }
+
+      if (fullButton) {
+        fullButton.setAttribute('aria-label', '最大化右侧窗口');
+        fullButton.replaceChildren(svgIcon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'));
+        fullButton.onclick = () => {
+          const target = currentProject();
+          if (isEarthOpen()) {
+            agent.earth?.setDisplayMode?.(isEarthFull() ? 'split' : 'full', target).catch(error => setStatus(String(error)));
+          } else if (isOpen()) {
+            setFull(!fullMode);
+          }
+        };
+      }
+
+      if (popoutButton) {
+        popoutButton.setAttribute('aria-label', '新窗口打开');
+        popoutButton.replaceChildren(svgIcon('M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5'));
+        popoutButton.onclick = () => {
+          const target = currentProject();
+          if (isEarthOpen()) {
+            if (target) agent.earth?.setDisplayMode?.('tab', target).catch(error => setStatus(String(error)));
+          } else if (isOpen()) {
+            openInNewWindow();
+          }
+        };
+      }
+
+      // Order: [Earth split] [File browser] [Maximize right pane] [Open right pane in new window]
+      if (earthButton) earthButton.after(headerButton);
+      else modeGroupContainer.prepend(headerButton);
     }
 
     syncScopeTabs();
@@ -882,11 +1008,14 @@
       open,
       openFile,
       toggle,
+      setFull,
+      openInNewWindow,
       followProject,
       setSessionFiles,
       hide,
       reset,
       isOpen,
+      isFull,
       projectId: () => project?.id || null,
       syncHeaderButtons,
     };

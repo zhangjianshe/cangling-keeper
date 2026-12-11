@@ -653,6 +653,7 @@
 .earth-mode-option[aria-pressed=true]{background:#dedfe1;color:#25292e;box-shadow:none}
 .earth-mode-option:focus-visible{position:relative;z-index:1;outline:2px solid #84adff;outline-offset:2px}
 .earth-mode-option:active{background:#d5d9df}
+.earth-mode-option:disabled{opacity:.38;cursor:default;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.earth-mode-option{transition:none}}
 .earth-toolbar>.earth-mode-legacy{display:none!important}
 
@@ -869,6 +870,7 @@
 /* Split-screen file browser & preview pane alongside conversation (mirrors Earth split). */
 .agent-main.file-chat-split{width:auto;flex:1;min-width:0}
 .agent-content-workspace.has-file-panel>.agent-chat-column{flex:0 0 45%;border-right:1px solid #e5e7eb}
+.agent-content-workspace.has-file-panel.file-panel-full>.agent-chat-column{display:none}
 .agent-content-workspace>.keeper-file-panel{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:#fff}
 .agent-content-workspace>.keeper-file-panel.hidden{display:none}
 .file-panel-bar{display:flex;align-items:center;gap:6px;min-height:42px;padding:5px 10px;border-bottom:1px solid #e5e7eb;background:#fafbfd;flex:none;box-sizing:border-box}

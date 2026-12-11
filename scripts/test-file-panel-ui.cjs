@@ -84,16 +84,24 @@ async function runPanelTests() {
   w.eval(fs.readFileSync(path.join(root, 'ui/header-views.js'), 'utf8'));
   await flush();
 
-  // Top-right group should now have 4 buttons: 3 Earth controls + 1 File browser button.
+  // Top-right group should have 4 buttons in order: [Earth split, File browser, Maximize right pane, Open right pane in new window].
   const rightButtons = [...d.querySelectorAll('.agent-header-modes .earth-mode-option')];
   assert.deepEqual(
     rightButtons.map(btn => btn.getAttribute('aria-label')),
-    ['对话并列', '全屏地球', '新的标签', '文件浏览']
+    ['对话并列', '文件浏览', '最大化右侧窗口', '新窗口打开']
   );
   const chatBtn = d.querySelector('.earth-mode-option[aria-label="仅对话"]');
-  const fileBtn = rightButtons[3];
+  const earthBtn = rightButtons[0];
+  const fileBtn = rightButtons[1];
+  const fullBtn = rightButtons[2];
+  const popoutBtn = rightButtons[3];
   assert.equal(chatBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(earthBtn.getAttribute('aria-pressed'), 'false');
   assert.equal(fileBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(fullBtn.disabled, true, 'maximize button disabled when right pane is closed');
+  assert.equal(popoutBtn.disabled, true, 'popout button disabled when right pane is closed');
+  assert.equal(fullBtn.querySelector('path').getAttribute('d'), 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
+  assert.equal(popoutBtn.querySelector('path').getAttribute('d'), 'M14 4h6v6M20 4l-9 9M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5');
 
   // Toggle open file browser from top-right button -> defaults to "本次对话" tab.
   agent.filePanel.setSessionFiles([{ path: 'docs/report.md', rootId: 'main', workspaceDirectory: '' }]);
@@ -106,9 +114,23 @@ async function runPanelTests() {
   assert(!d.querySelector('.file-panel-list').hidden);
   assert.equal(fileBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(chatBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(fullBtn.disabled, false);
+  assert.equal(popoutBtn.disabled, false);
+  assert.equal(fullBtn.getAttribute('aria-pressed'), 'false');
   assert.equal(d.querySelector('.file-panel-list-tab[data-scope="session"]').getAttribute('aria-selected'), 'true');
   assert.equal(d.querySelectorAll('.file-panel-entry').length, 1);
   assert.equal(d.querySelector('.file-panel-entry').dataset.path, 'docs/report.md');
+
+  // Maximize File Browser via generic Fullscreen button, then restore split!
+  fullBtn.click();
+  assert.equal(agent.filePanel.isFull(), true);
+  assert.equal(d.querySelector('.agent-chat-column').hidden, true);
+  assert.equal(fullBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(fileBtn.getAttribute('aria-pressed'), 'true');
+  fullBtn.click();
+  assert.equal(agent.filePanel.isFull(), false);
+  assert.equal(d.querySelector('.agent-chat-column').hidden, false);
+  assert.equal(fullBtn.getAttribute('aria-pressed'), 'false');
 
   // Switch to "项目目录" tab to browse full project files.
   d.querySelector('.file-panel-list-tab[data-scope="project"]').click();
@@ -155,19 +177,57 @@ async function runPanelTests() {
   for (let i = 0; i < 6; i++) await flush();
   assert.equal(d.querySelector('.file-panel-image img').getAttribute('src'), 'blob:file-panel-image');
 
-  // Opening Earth hides file panel cleanly and revokes image blob URL.
-  await agent.earth.setDisplayMode('split', agent.projects[0]);
+  // Clicking generic popout button while File Browser is open opens /file-window.html and closes split pane!
+  let openedUrl = '';
+  w.open = url => { openedUrl = url; };
+  popoutBtn.click();
   for (let i = 0; i < 4; i++) await flush();
+  assert(openedUrl.includes('/file-window.html'), 'popout opens file-window.html for File Browser');
+  assert(openedUrl.includes('project=p1'));
+  assert(openedUrl.includes('file=chart.svg'));
   assert(!agent.filePanel.isOpen());
   assert(revoked >= 1);
+  assert.equal(fullBtn.disabled, true);
+  assert.equal(popoutBtn.disabled, true);
+
+  // Opening Earth enables maximize & popout for Earth!
+  earthBtn.click();
+  for (let i = 0; i < 4; i++) await flush();
+  assert(agent.earth.isSplit());
+  assert.equal(earthBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(fileBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(fullBtn.disabled, false);
+  assert.equal(popoutBtn.disabled, false);
+  assert.equal(fullBtn.getAttribute('aria-pressed'), 'false');
+
+  // Generic maximize button maximizes Earth and toggles back to split!
+  fullBtn.click();
+  for (let i = 0; i < 4; i++) await flush();
+  assert(!agent.earth.isSplit());
+  assert.equal(d.querySelector('.agent-chat-column').hidden, true);
+  assert.equal(fullBtn.getAttribute('aria-pressed'), 'true');
+  fullBtn.click();
+  for (let i = 0; i < 4; i++) await flush();
+  assert(agent.earth.isSplit());
+  assert.equal(d.querySelector('.agent-chat-column').hidden, false);
+  assert.equal(fullBtn.getAttribute('aria-pressed'), 'false');
+
+  // Generic popout button opens /earth-window.html when Earth is active!
+  openedUrl = '';
+  popoutBtn.click();
+  for (let i = 0; i < 4; i++) await flush();
+  assert(openedUrl.includes('/earth-window.html'), 'popout opens earth-window.html for Earth');
+  assert.equal(fullBtn.disabled, true);
+  assert.equal(popoutBtn.disabled, true);
 
   // Opening file panel hides Earth cleanly.
+  await agent.earth.setDisplayMode('split', agent.projects[0]);
   fileBtn.click();
   for (let i = 0; i < 6; i++) await flush();
   assert(agent.filePanel.isOpen());
   assert(!agent.earth.isSplit());
   assert.equal(fileBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(earthBtn.getAttribute('aria-pressed'), 'false');
 
   // Clicking 仅对话 closes file panel and restores 仅对话 active state.
   chatBtn.click();
@@ -384,10 +444,51 @@ async function runAgentOutputLinksIntegrationTest() {
   dom.window.close();
 }
 
+async function runStandaloneFileWindowTest() {
+  const html = fs.readFileSync(path.join(root, 'ui/file-window.html'), 'utf8')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  const dom = new JSDOM(html, {
+    url: 'http://127.0.0.1:7801/file-window.html?project=p1&account=guest&session=s1&scope=session&file=docs%2Freport.md',
+    runScripts: 'outside-only',
+  });
+  const w = dom.window;
+  const d = w.document;
+  w.fetch = async (url, init) => {
+    const command = String(url).replace(/^\/api\/invoke\//, '');
+    const args = JSON.parse(init?.body || '{}');
+    let result = {};
+    if (command === 'agent_bootstrap') {
+      result = { accountKey: 'guest', projects: [{ id: 'p1', name: '演示项目', directory: '/tmp/p1' }] };
+    } else if (command === 'agent_project_roots') {
+      result = [{ id: 'main', name: '主目录', directory: '/tmp/p1', primary: true }];
+    } else if (command === 'agent_session') {
+      result = {
+        messages: [{ id: 'm2', role: 'assistant', content: 'done', createdAt: 1700000020000 }],
+        runs: [{ id: 'r1', responseId: 'm2', tool: 'write_file', status: 'succeeded', review: { kind: 'file', path: 'docs/report.md', rootId: 'main' }, output: JSON.stringify({ applied: true }) }],
+        tasks: [],
+      };
+    } else if (command === 'agent_project_browse' && args.action === 'edit') {
+      result = { content: '# 独立窗口预览', sha256: 'abc', editable: true };
+    }
+    return { ok: true, json: async () => ({ ok: true, result }) };
+  };
+  for (const file of ['vendor/marked.js', 'vendor/purify.min.js', 'vendor/highlight.min.js', 'vendor/katex/katex.min.js', 'markdown.js', 'file-panel.js', 'file-window.js']) {
+    w.eval(fs.readFileSync(path.join(root, 'ui', file), 'utf8'));
+  }
+  for (let i = 0; i < 16; i++) await flush();
+  assert.equal(d.title, '演示项目 · 文件浏览');
+  assert.equal(d.querySelector('#window-status').textContent, '');
+  assert.equal(d.querySelector('.file-panel-markdown h1').textContent, '独立窗口预览');
+  assert.equal(d.querySelector('.file-panel-close').hidden, true);
+  assert.equal(d.querySelectorAll('.file-panel-entry').length, 1);
+  dom.window.close();
+}
+
 (async () => {
   await runPanelTests();
   await runAgentOutputLinksIntegrationTest();
-  console.log('PASS: split file browser panel, top-right button, HTML/Markdown preview, and post-reply output file links');
+  await runStandaloneFileWindowTest();
+  console.log('PASS: right-pane controls (Earth/File/Maximize/NewWindow), standalone file window, and post-reply output file links');
   process.exit(0);
 })().catch(error => {
   console.error(error);

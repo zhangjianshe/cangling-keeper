@@ -94,7 +94,7 @@
  window.keeperEarth={segmentation,flyTo,addImageLayer,addModel,getView:async()=>{if(!project)throw Error('请先打开项目三维地球');return invoke('agent_earth_get',{projectId:project.id});}};
  document.addEventListener('visibilitychange',()=>{if(ready)request('pause',document.hidden).catch(()=>{});});
  const modeButtons=new Map();
- function updateModes(){const earthClosed=!project||panel.classList.contains('hidden');const fileOpen=!!agent.filePanel?.isOpen?.();for(const [mode,b] of modeButtons)b.setAttribute('aria-pressed',String(mode===(earthClosed?(fileOpen?'file':'chat'):(splitMode?'split':'full'))));}
+ function updateModes(){const earthClosed=!project||panel.classList.contains('hidden');const fileOpen=!!agent.filePanel?.isOpen?.();for(const [mode,b] of modeButtons)b.setAttribute('aria-pressed',String(mode===(earthClosed?(fileOpen?'file':'chat'):(splitMode?'split':'full'))));agent.filePanel?.syncHeaderButtons?.();}
  async function setDisplayMode(mode,value){
    if(mode==='chat'){hide();agent.filePanel?.hide();showConversation();return;}
    if(!value)return;
