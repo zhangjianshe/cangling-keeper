@@ -905,7 +905,7 @@
 .file-panel-session-empty .file-panel-list-empty{padding:0}
 .file-panel-switch-project{height:28px;min-height:0;padding:0 10px;font-size:var(--font-size-caption)}
 .file-panel-list-dir{font-size:var(--font-size-caption);font-weight:600;color:#46556b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.file-panel-entries{flex:1;min-height:0;overflow:auto;padding:4px}
+.file-panel-entries{display:flex;flex-direction:column;gap:1px;flex:1;min-height:0;overflow:auto;padding:4px}
 .file-panel-entry{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:6px;background:transparent;color:#202b3d;font:inherit;font-size:var(--font-size-caption);text-align:left;cursor:pointer}
 .file-panel-entry:hover{background:#eaf0f8}
 .file-panel-entry.active{background:#e6edfc;color:#2457bd;font-weight:600}
