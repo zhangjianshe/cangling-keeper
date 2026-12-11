@@ -385,7 +385,14 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
     let mut prose_recoveries=0;
     let mut presentation=json!({"version":1,"sequence":0,"segments":[]});
     let mut visible=String::new();let mut total_calls=0;let mut loop_guard=loop_guard::LoopGuard::default();let mut refusals=loop_guard::RefusalGuard::default();let mut read_stall=loop_guard::ReadStallGuard::default();
-    for round in 1..=max_rounds {
+    let at_round_limit=|r:usize|max_rounds>0 && r>=max_rounds;
+    let has_more_rounds=|r:usize|max_rounds==0 || r<max_rounds;
+    let mut round=0usize;
+    loop {
+        round+=1;
+        if max_rounds>0 && round>max_rounds {
+            return Err(crate::agent_runtime::termination_error(core,response_id,"round_limit",format!("Agent 已达到 {} 轮执行上限，执行记录已保存。",max_rounds)));
+        }
         if crate::agent_actions::is_shutting_down(){return Err("Keeper 正在关闭，任务不会自动重放。".into());}
         if deadline.is_some_and(|at|tokio::time::Instant::now()>=at){return Err(crate::agent_runtime::termination_error(core,response_id,"time_limit",format!("Agent 已达到 {} 秒运行时限，执行记录已保存。",active_seconds)));}
         crate::agent_runtime::phase(core,session,response_id,"model",round,sink.as_ref())?;
@@ -432,7 +439,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
             continue;
         }
         if turn.repetitive {
-            if prose_recoveries>=1 || round==max_rounds {return Err(crate::agent_runtime::termination_error(core,response_id,"no_progress","模型再次重复解释，已停止；已生成内容保留，任务未完成。".into()));}
+            if prose_recoveries>=1 || at_round_limit(round) {return Err(crate::agent_runtime::termination_error(core,response_id,"no_progress","模型再次重复解释，已停止；已生成内容保留，任务未完成。".into()));}
             prose_recoveries+=1;
             messages.push(json!({"role":"assistant","content":"[上一轮重复解释已中止，未执行任何工具；完整已生成内容保留在会话中。]"}));
             messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":"运行时反馈：检测到重复解释，已中止本次输出，没有执行工具。不要继续复述猜测。依据已有测试的异常类型、位置和源码行，检查产生该值的代码与消费它的代码；用一个可验证假设定位根因，已有证据充分则提交最小补丁，否则一次读取缺少的相关函数。不能把不同异常类型混为一谈，不修改断言掩盖失败。无法确定时简述缺少的证据。审批、哈希校验、原任务预算保持不变。"}));
@@ -442,7 +449,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         }
         if turn.truncated {
             total_calls+=turn.calls.len();
-            if total_calls>max_tool_calls{return Err(crate::agent_runtime::termination_error(core,response_id,"tool_limit","截断调用计入工具预算，已达到上限；没有执行本轮工具。".into()));}
+            if max_tool_calls>0 && total_calls>max_tool_calls{return Err(crate::agent_runtime::termination_error(core,response_id,"tool_limit","截断调用计入工具预算，已达到上限；没有执行本轮工具。".into()));}
             let reasoning_only=turn.calls.is_empty();
             if output_recoveries>=2{return Err(crate::agent_runtime::termination_error(core,response_id,"output_limit",if reasoning_only{"模型连续在推理阶段耗尽单次输出预算，已用完本任务两次恢复机会；本轮工具未执行。"}else{"工具参数连续截断，已用完本任务两次恢复机会；本轮工具未执行。"}.into()));}
             output_recoveries+=1;
@@ -458,7 +465,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
             let has_refusal=evidence["calls"].as_array().is_some_and(|calls|calls.iter().any(|c|matches!(c["status"].as_str(),Some("rejected"|"stopped"))));
             let missing_action=!has_refusal && needs_action_recovery(&turn.content);
             if missing_action {
-                if action_recoveries>=2 || round==max_rounds {
+                if action_recoveries>=2 || at_round_limit(round) {
                     return Err(crate::agent_runtime::termination_error(core,response_id,"no_progress","连续无进展：模型未发起实际工具调用，任务尚未完成；没有真实待审批操作。".into()));
                 }
                 action_recoveries+=1;
@@ -468,7 +475,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
             }
             if turn.content.trim().is_empty(){return Err("LLM Server 本轮未返回文字或工具调用，任务未完成".into());}
             if crate::agent_evidence::unsupported_claim(&visible,&evidence) {
-                let blocked=evidence_corrected || round==max_rounds;
+                let blocked=evidence_corrected || at_round_limit(round);
                 {let store=core.store.lock().map_err(|e|e.to_string())?;crate::agent_evidence::record_validation(&store.conn,session,response_id,if blocked {"blocked"} else {"correcting"})?;}
                 visible.clear();presentation["segments"]=json!([{ "step":round,"start":0,"kind":"commentary"}]);
                 publish_presentation(&mut progress,&mut presentation,"执行证据校验：模型的操作声明缺少本轮工具执行证据，正在核实。")?;
@@ -482,7 +489,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
                 evidence_base_prompt.push_str("\n运行时校验发现上一条草稿声称已查询或执行，但本轮没有支持声明的成功执行记录。该草稿不是真实工具结果。请使用当前已提供的相关工具获取证据；不要为了通过校验调用无关工具。没有可用工具时，明确说明尚未执行、无法核实。不得重复无证据的查询结果或完成声明。仅有这一次纠正机会，原任务预算和审批规则不变。");
                 continue;
             }
-            if !capability_checked && plan_policy["category"]!="explanation" && round<max_rounds && crate::agent_task_focus::needs_capability_review(&turn.content,&evidence,&request_tools) {
+            if !capability_checked && plan_policy["category"]!="explanation" && has_more_rounds(round) && crate::agent_task_focus::needs_capability_review(&turn.content,&evidence,&request_tools) {
                 capability_checked=true;
                 messages.push(json!({"role":"assistant","content":turn.content}));
                 messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":crate::agent_task_focus::REVIEW}));
@@ -491,7 +498,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
                 continue;
             }
             let outcome={let store=core.store.lock().map_err(|e|e.to_string())?;let snapshot=crate::agent_evidence::snapshot(&store.conn,session,response_id)?;let outcome=crate::agent_evidence::outcome(&store.conn,session,response_id,&snapshot["latestPlan"])?;store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.taskOutcome',json(?2)) WHERE id=?1",rusqlite::params![response_id,outcome.to_string()]).map_err(|e|e.to_string())?;outcome};
-            if outcome["needsReview"]==true && !has_refusal && !completion_checked && round<max_rounds {
+            if outcome["needsReview"]==true && !has_refusal && !completion_checked && has_more_rounds(round) {
                 completion_checked=true;
                 messages.push(json!({"role":"assistant","content":turn.content}));
                 messages.push(json!({"role":"user","keeperRuntimeFeedback":true,"content":format!("运行时收尾检查：剩余计划步骤{}，待验证需求{}，测试结果{}。先判断任务是否需要可运行测试：图像识别、数据导出、文档等任务应核对实际产物和读回结果，不得仅因写入文件就强求测试套件。只有修改可执行代码、运行配置或用户明确要求测试时，才根据相关变化选择必要测试；已通过且无相关变化时不重复测试。依据具体工具错误修正。任务已完成则总结证据；缺少条件则说明阻碍。此反馈不是用户的新要求，不增加预算或权限，不重试被拒绝操作。",outcome["remainingSteps"],outcome["uncheckedRequirements"],outcome["tests"])}));
@@ -501,7 +508,7 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
             if let Some(reason)=crate::agent_context_policy::reporting_risk(&turn.content,&messages){
                 {let store=core.store.lock().map_err(|e|e.to_string())?;store.conn.execute("UPDATE agent_messages SET model_metadata=json_set(model_metadata,'$.reportingValidation','correcting','$.reportingRisk',?2,'$.reportingDraft',?3) WHERE id=?1",rusqlite::params![response_id,reason,turn.content.chars().take(4000).collect::<String>()]).map_err(|e|e.to_string())?;}
                 visible.clear();presentation["segments"]=json!([]);publish_presentation(&mut progress,&mut presentation,"正在核对收尾声明的统计与测试范围。")?;
-                if round==max_rounds{return Err(crate::agent_runtime::termination_error(core,response_id,"unsupported_verification_claim",reason.into()));}
+                if at_round_limit(round){return Err(crate::agent_runtime::termination_error(core,response_id,"unsupported_verification_claim",reason.into()));}
                 reporting_edit=true;
                 messages.push(json!({"role":"assistant","content":turn.content}));
                 let detail=if reason.contains("平均值"){ "只修正平均值及单位，保持简洁，不添加测试或覆盖率说明。" }else{ "说明已运行用例数量及未独立度量的覆盖范围。只报告有明确来源的全量数量；不要把预览数量当总量。" };
@@ -536,7 +543,6 @@ pub(crate) async fn reply(core:&std::sync::Arc<crate::AppState>,session:&str,res
         }
         if !visible.is_empty(){visible.push_str("\n\n");}
     }
-    Err(crate::agent_runtime::termination_error(core,response_id,"round_limit",format!("Agent 已达到 {} 轮执行上限，执行记录已保存。",max_rounds)))
 }
 const MAX_STREAM_EVENT_BYTES: usize = 1048576;
 fn append_stream_data(event: &mut String, data: &str) -> Result<(), String> {

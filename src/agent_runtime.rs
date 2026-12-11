@@ -9,7 +9,8 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-pub(crate) const MAX_ROUNDS: usize = 128;
+pub(crate) const MAX_ROUNDS: usize = 0;
+pub(crate) const MAX_ROUNDS_LIMIT: u64 = 128;
 pub(crate) const MAX_TOOL_CALLS: usize = 0;
 pub(crate) const ACTIVE_SECONDS: u64 = 0;
 pub(crate) async fn wait_deadline(deadline: Option<tokio::time::Instant>) {
@@ -22,20 +23,15 @@ pub(crate) fn budget() -> Value {
     json!({"maxRounds":MAX_ROUNDS,"maxToolCalls":MAX_TOOL_CALLS,"activeSeconds":ACTIVE_SECONDS})
 }
 pub(crate) fn session_budget(store:&Store,session:&str)->Result<Value,String>{
-    let rounds=store.get_setting(&format!("agent_max_rounds:{session}"))?.and_then(|v|v.parse::<usize>().ok()).filter(|v|(1..=MAX_ROUNDS).contains(v)).unwrap_or(MAX_ROUNDS);
-    let mut value=budget();value["maxRounds"]=json!(rounds);
-    for (field,key,min,max) in [("maxToolCalls","agent_max_tool_calls",8,128),("activeSeconds","agent_active_seconds",60,1800)] {
+    let mut value=budget();
+    for (field,key,min,max) in [("maxRounds","agent_max_rounds",1,MAX_ROUNDS_LIMIT),("maxToolCalls","agent_max_tool_calls",8,128),("activeSeconds","agent_active_seconds",60,1800)] {
         if let Some(n)=store.get_setting(&format!("{key}:{session}"))?.and_then(|v|v.parse::<u64>().ok()).filter(|n|*n==0 || ((*n>=min)&&(*n<=max))){value[field]=json!(n);}
     }
     Ok(value)
 }
 pub(crate) fn validated_budget(current:&Value,args:&Value)->Result<Value,String>{
     let mut value=current.clone();
-    if let Some(raw)=args.get("maxRounds"){
-        let n=raw.as_u64().filter(|n|*n>=1 && *n<=MAX_ROUNDS as u64).ok_or_else(||format!("maxRounds 必须为 1–{MAX_ROUNDS} 的整数"))?;
-        value["maxRounds"]=json!(n);
-    }
-    for (field,min,max) in [("maxToolCalls",8,128),("activeSeconds",60,1800)] {
+    for (field,min,max) in [("maxRounds",1,MAX_ROUNDS_LIMIT),("maxToolCalls",8,128),("activeSeconds",60,1800)] {
         if let Some(raw)=args.get(field){
             if raw.is_null(){value[field]=json!(0);continue;}
             let n=raw.as_u64().filter(|n|*n==0 || (*n>=min && *n<=max)).ok_or_else(||format!("{field} 必须为 0（不限制）或 {min}–{max} 的整数"))?;
@@ -52,10 +48,10 @@ pub(crate) fn validated_budget(current:&Value,args:&Value)->Result<Value,String>
   let snapshot=tasks(&store,"session").unwrap();
   assert_eq!(snapshot[0]["createdAt"],1000);assert_eq!(snapshot[0]["updatedAt"],126000);assert_eq!(snapshot[0]["status"],"complete");
  }
- #[test] fn partial_update_preserves_other_limits(){let v=validated_budget(&budget(),&json!({"activeSeconds":900})).unwrap();assert_eq!(v["maxRounds"],128);assert_eq!(v["maxToolCalls"],0);assert_eq!(v["activeSeconds"],900);}
- #[test] fn default_budget_has_unlimited_tools_and_time(){assert_eq!(budget(),json!({"maxRounds":128,"maxToolCalls":0,"activeSeconds":0}));}
- #[test] fn accepts_128_rounds_and_unlimited_zero(){let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};store.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").unwrap();store.set_setting("agent_max_rounds:test","128").unwrap();store.set_setting("agent_max_tool_calls:test","0").unwrap();store.set_setting("agent_active_seconds:test","0").unwrap();assert_eq!(session_budget(&store,"test").unwrap(),json!({"maxRounds":128,"maxToolCalls":0,"activeSeconds":0}));assert_eq!(validated_budget(&json!({"maxRounds":32,"maxToolCalls":64,"activeSeconds":600}),&json!({"maxToolCalls":0,"activeSeconds":0})).unwrap(),json!({"maxRounds":32,"maxToolCalls":0,"activeSeconds":0}));}
- #[test] fn rejects_invalid_or_out_of_range_limits(){for args in [json!({"maxRounds":0}),json!({"maxRounds":129}),json!({"maxToolCalls":7}),json!({"maxToolCalls":129}),json!({"activeSeconds":59}),json!({"activeSeconds":1801}),json!({"maxToolCalls":8.5}),json!({"maxRounds":null})]{assert!(validated_budget(&budget(),&args).is_err(),"expected err for {args}");}}
+ #[test] fn partial_update_preserves_other_limits(){let v=validated_budget(&budget(),&json!({"activeSeconds":900})).unwrap();assert_eq!(v["maxRounds"],0);assert_eq!(v["maxToolCalls"],0);assert_eq!(v["activeSeconds"],900);}
+ #[test] fn default_budget_has_all_unlimited_limits(){assert_eq!(budget(),json!({"maxRounds":0,"maxToolCalls":0,"activeSeconds":0}));}
+ #[test] fn accepts_finite_and_unlimited_zero_limits(){let store=Store{conn:rusqlite::Connection::open_in_memory().unwrap()};store.conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").unwrap();store.set_setting("agent_max_rounds:test","128").unwrap();store.set_setting("agent_max_tool_calls:test","0").unwrap();store.set_setting("agent_active_seconds:test","0").unwrap();assert_eq!(session_budget(&store,"test").unwrap(),json!({"maxRounds":128,"maxToolCalls":0,"activeSeconds":0}));assert_eq!(validated_budget(&json!({"maxRounds":32,"maxToolCalls":64,"activeSeconds":600}),&json!({"maxRounds":0,"maxToolCalls":0,"activeSeconds":0})).unwrap(),json!({"maxRounds":0,"maxToolCalls":0,"activeSeconds":0}));}
+ #[test] fn rejects_invalid_or_out_of_range_limits(){for args in [json!({"maxRounds":129}),json!({"maxToolCalls":7}),json!({"maxToolCalls":129}),json!({"activeSeconds":59}),json!({"activeSeconds":1801}),json!({"maxToolCalls":8.5}),json!({"maxRounds":"16"})]{assert!(validated_budget(&budget(),&args).is_err(),"expected err for {args}");}}
 }
 fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()

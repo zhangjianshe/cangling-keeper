@@ -552,15 +552,15 @@
 .agent-options-open{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;padding:6px;border:0;border-radius:8px;background:transparent;color:#737984;cursor:pointer}
 .agent-options-open:hover{background:#edf4ef;color:#27883e}
 .agent-options-open:disabled{opacity:.45;cursor:default}
-.agent-options-dialog{padding:0;border:1px solid #dbe4f0;border-radius:12px;width:min(480px,calc(100vw - 32px));max-height:85vh;overflow:auto;color:inherit;background:white}
-.agent-options-dialog::backdrop{background:rgba(0,0,0,.35)}
-.agent-options-dialog .llm-dialog-fields{display:flex;flex-direction:column;gap:20px;padding:24px}
-.agent-options-dialog label{display:flex;flex-direction:column;gap:8px}
-.agent-options-dialog select{width:100%;height:40px;text-align:left}
-.agent-options-dialog small{font-size:var(--font-size-caption);color:#64748b;font-weight:400}
-.agent-options-dialog .modal-actions{margin:0;padding:16px 24px;background:#f6f8fb;border-top:1px solid #dbe4f0}
-.agent-options-dialog .llm-dialog-head{display:flex;align-items:center;justify-content:space-between;padding:20px 24px;border-bottom:1px solid #dbe4f0}
-.agent-options-dialog .llm-dialog-head h2{margin:0;font-size:var(--font-size-section);font-weight:600}
+.agent-options-dialog{padding:0;border:1px solid #dbe4f0;border-radius:12px;width:min(380px,calc(100vw - 32px));max-height:85vh;overflow:auto;color:inherit;background:#fff;box-shadow:0 16px 40px #1e293b26}
+.agent-options-dialog::backdrop{background:rgba(15,23,42,.35)}
+.agent-options-dialog .llm-dialog-fields{display:flex;flex-direction:column;gap:12px;padding:16px 20px}
+.agent-options-dialog label{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:16px;margin:0;font-size:var(--font-size-ui);font-weight:500;color:#202b3d}
+.agent-options-dialog label>span{flex:1;min-width:0;white-space:nowrap}
+.agent-options-dialog select{width:152px;flex:none;height:34px;padding:0 10px;border:1px solid #d5dce6;border-radius:8px;background:#fff;color:#202b3d;font-size:var(--font-size-secondary);text-align:left}
+.agent-options-dialog .modal-actions{margin:0;padding:12px 20px;background:#f6f8fb;border-top:1px solid #dbe4f0;display:flex;justify-content:flex-end}
+.agent-options-dialog .llm-dialog-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #dbe4f0}
+.agent-options-dialog .llm-dialog-head h2{margin:0;font-size:var(--font-size-ui);font-weight:600}
 /* Shared sizing and interaction for composer controls, including injected attachments. */
 .agent-compose-toolbar{gap:6px;align-items:center}
 .agent-compose-toolbar :is(.agent-attachment-add,.agent-tool-toggle,.agent-security-picker,.agent-options-open,#agent-model-picker){box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;min-height:36px;margin-top:0;margin-bottom:0;padding:0 10px;border:0;border-radius:8px;background:transparent;color:#666670;font:inherit;font-size:var(--font-size-secondary);line-height:1;vertical-align:middle;cursor:pointer}
