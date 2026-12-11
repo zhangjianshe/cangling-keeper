@@ -153,7 +153,21 @@ async function runPanelTests() {
   d.querySelector('.file-panel-modes [data-mode="preview"]').click();
   assert(!d.querySelector('.file-panel-markdown').hidden);
 
+  // Switching to another file must keep previous content visible while loading (no empty-state flash, no status bar jump).
+  deferredRead = true;
+  const switching = agent.filePanel.openFile(agent.projects[0], 'demo.html', 'main');
+  await flush();
+  assert.equal(d.querySelector('.file-panel-empty').hidden, true, 'must not flash empty hint while loading next file');
+  assert.equal(d.querySelector('.file-panel-status').hidden, true, 'must not immediately unhide status bar and shift layout');
+  assert.equal(d.querySelector('.file-panel-markdown h1').textContent, '项目报告', 'previous file stays visible until next file arrives');
+  if (typeof deferredRead === 'function') deferredRead({ content: files['main:demo.html'], sha256: 'abc', editable: true });
+  deferredRead = null;
+  await switching;
+  for (let i = 0; i < 4; i++) await flush();
+
   // Clicking relative link inside Markdown preview opens demo.html in sandboxed iframe!
+  await agent.filePanel.openFile(agent.projects[0], 'docs/report.md', 'main');
+  for (let i = 0; i < 4; i++) await flush();
   d.querySelector('.file-panel-markdown a').click();
   for (let i = 0; i < 6; i++) await flush();
   const iframe = d.querySelector('.file-panel-html-frame');

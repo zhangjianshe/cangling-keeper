@@ -311,6 +311,8 @@
     let availableRoots = [];
     let currentDir = '.';
     let currentFile = null;
+    let currentFileRoot = null;
+    let currentFileProject = null;
     let currentContent = null;
     let viewMode = 'preview';
     let listScope = 'session';
@@ -320,6 +322,7 @@
     let sequence = 0;
     let epoch = 0;
     let imageUrl = null;
+    let loadingTimer = null;
     let headerButton = null;
     let earthButton = null;
     let fullButton = null;
@@ -334,7 +337,15 @@
     const isEarthFull = () => isEarthOpen() && !agent.earth?.isSplit?.();
     const isLive = seq => seq === sequence && epoch === (agent.identityEpoch || 0) && isOpen();
 
+    function clearLoadingTimer() {
+      if (loadingTimer) {
+        clearTimeout(loadingTimer);
+        loadingTimer = null;
+      }
+    }
+
     function setStatus(message = '') {
+      clearLoadingTimer();
       statusLine.textContent = message;
       statusLine.hidden = !message;
     }
@@ -368,6 +379,8 @@
       editExternalBtn.hidden = true;
       emptyHint.hidden = false;
       currentFile = null;
+      currentFileRoot = null;
+      currentFileProject = null;
       currentContent = null;
     }
 
@@ -596,15 +609,17 @@
         markdownView.hidden = true;
         sourceWrap.hidden = true;
         htmlWrap.hidden = false;
-        htmlWrap.replaceChildren();
-        // Sandbox without allow-same-origin keeps HTML previews isolated from Keeper APIs/DOM.
-        const frame = document.createElement('iframe');
-        frame.className = 'file-panel-html-frame';
+        // Reuse the existing sandboxed iframe when switching HTML files to avoid teardown flash.
+        let frame = htmlWrap.querySelector('.file-panel-html-frame');
+        if (!frame) {
+          frame = document.createElement('iframe');
+          frame.className = 'file-panel-html-frame';
+          frame.setAttribute('sandbox', 'allow-scripts');
+          frame.setAttribute('referrerpolicy', 'no-referrer');
+          htmlWrap.replaceChildren(frame);
+        }
         frame.title = currentFile + ' · HTML 预览';
-        frame.setAttribute('sandbox', 'allow-scripts');
-        frame.setAttribute('referrerpolicy', 'no-referrer');
         frame.srcdoc = currentContent || '';
-        htmlWrap.append(frame);
       } else {
         markdownView.hidden = true;
         clearHtml();
@@ -660,7 +675,9 @@
       listDirLabel.textContent = currentDir === '.' ? '根目录' : currentDir.split('/').pop();
       listDirLabel.title = currentDir;
       renderPathBar();
-      listEntries.replaceChildren(node('p', 'file-panel-list-empty', '正在读取目录…'));
+      if (!listEntries.childElementCount) {
+        listEntries.replaceChildren(node('p', 'file-panel-list-empty', '正在读取目录…'));
+      }
       try {
         const data = await invoke('agent_project_browse', {
           projectId: selected.id,
@@ -706,28 +723,37 @@
       }
     }
 
-    async function loadFile(targetPath) {
+    async function loadFile(targetPath, { force = false } = {}) {
       if (!project) return;
       const normalized = normalizeRelativePath(targetPath);
       if (!normalized) {
         setStatus('无效的文件路径');
         return;
       }
+      if (!force && currentFile === normalized && currentFileRoot === rootId && currentFileProject === project.id && (currentContent !== null || imageUrl)) {
+        listEntries.querySelectorAll('.file-panel-entry').forEach(btn => {
+          const btnRoot = btn.dataset.rootId || rootId;
+          btn.classList.toggle('active', btn.dataset.path === normalized && btnRoot === rootId);
+        });
+        return;
+      }
       const seq = ++sequence;
       const selected = project;
       const activeRoot = rootId;
-      clearViewer();
-      setStatus('正在加载 ' + normalized + '…');
-      const parentDir = normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/')) : '.';
-      currentDir = parentDir;
-      currentFile = normalized;
-      viewMode = (MARKDOWN_RE.test(normalized) || HTML_RE.test(normalized)) ? 'preview' : 'source';
-      renderPathBar();
+      // Keep previous preview visible while loading to prevent layout shift and blank-screen flash.
+      clearLoadingTimer();
+      loadingTimer = setTimeout(() => {
+        if (isLive(seq)) {
+          statusLine.textContent = '正在加载 ' + normalized + '…';
+          statusLine.hidden = false;
+        }
+      }, 220);
       listEntries.querySelectorAll('.file-panel-entry').forEach(btn => {
         const btnRoot = btn.dataset.rootId || activeRoot;
         btn.classList.toggle('active', btn.dataset.path === normalized && btnRoot === activeRoot);
       });
 
+      const parentDir = normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/')) : '.';
       try {
         if (IMAGE_RE.test(normalized)) {
           const data = await invoke('agent_project_browse', {
@@ -737,18 +763,30 @@
             action: 'image',
           });
           if (!isLive(seq) || project !== selected || rootId !== activeRoot) return;
+          clearLoadingTimer();
           const raw = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
-          imageUrl = URL.createObjectURL(new Blob([raw], { type: data.mimeType }));
+          const nextUrl = URL.createObjectURL(new Blob([raw], { type: data.mimeType }));
+          const previousUrl = imageUrl;
+          imageUrl = nextUrl;
+          currentDir = parentDir;
+          currentFile = normalized;
+          currentFileRoot = activeRoot;
+          currentFileProject = selected.id;
+          currentContent = null;
+          viewMode = 'preview';
           imageEl.alt = normalized;
+          imageEl.title = `${normalized} · ${formatFileSize(data.size)}`;
           imageEl.onload = () => {
-            if (isLive(seq)) setStatus(`${imageEl.naturalWidth} × ${imageEl.naturalHeight} · ${formatFileSize(data.size)}`);
+            if (isLive(seq)) imageEl.title = `${normalized} · ${imageEl.naturalWidth} × ${imageEl.naturalHeight} · ${formatFileSize(data.size)}`;
           };
           imageEl.onerror = () => {
             if (isLive(seq)) setStatus('图片无法显示，文件可能损坏或格式不受支持。');
           };
-          imageEl.src = imageUrl;
-          renderFileContent();
+          imageEl.src = nextUrl;
+          if (previousUrl) URL.revokeObjectURL(previousUrl);
           setStatus('');
+          renderPathBar();
+          renderFileContent();
           return;
         }
 
@@ -759,9 +797,18 @@
           action: 'edit',
         });
         if (!isLive(seq) || project !== selected || rootId !== activeRoot) return;
+        clearLoadingTimer();
+        currentDir = parentDir;
+        currentFile = normalized;
+        currentFileRoot = activeRoot;
+        currentFileProject = selected.id;
         currentContent = typeof data?.content === 'string' ? data.content : '';
+        viewMode = (MARKDOWN_RE.test(normalized) || HTML_RE.test(normalized)) ? 'preview' : 'source';
         setStatus('');
+        renderPathBar();
         renderFileContent();
+        markdownView.scrollTop = 0;
+        sourceWrap.scrollTop = 0;
       } catch (error) {
         if (isLive(seq)) {
           clearViewer();
@@ -851,7 +898,7 @@
       if (options.path) {
         const normalized = normalizeRelativePath(options.path);
         const parentDir = normalized && normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/')) : '.';
-        await loadFile(options.path);
+        await loadFile(options.path, { force: projectChanged || options.rootId !== rootId });
         if (epoch === (agent.identityEpoch || 0) && isOpen() && project === targetProject && currentFile === normalized) {
           if (listScope === 'session') renderSessionFileList();
           else await loadDirectory(parentDir, true);
@@ -914,7 +961,7 @@
       const fileToReload = currentFile;
       const dirToReload = currentDir;
       if (fileToReload) {
-        await loadFile(fileToReload);
+        await loadFile(fileToReload, { force: true });
         if (listScope === 'session') renderSessionFileList();
         else await loadDirectory(dirToReload, true);
       } else if (listScope === 'session') {
